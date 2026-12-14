@@ -1,0 +1,17 @@
+{
+  "_note": "SYNTHETIC test fixture in the shape n8n's Airtable node returns ({id, createdTime, fields}). The real Airtable table could not be downloaded automatically; replace this with a JSON export of the real records (n8n: run 'Projects (Airtable)' once, then download its output) to validate against real data.",
+  "records": [
+    {"id":"rec01","fields":{"Project ID":"PRJ-201","Project Name":"Payroll migration","Client":"Acme","Team":"Platform","Owner":"Ada","Status":"Completed","Start Date":"2026-01-05","Due Date":"2026-03-31","Completed Date":"2026-03-28","Budget":20000,"Actual Cost":19500}},
+    {"id":"rec02","fields":{"Project ID":"PRJ-202","Project Name":"CRM rollout","Client":"Bolt","Team":"Platform","Owner":"Ada","Status":"Completed","Start Date":"2026-02-01","Due Date":"2026-04-30","Completed Date":"2026-05-14","Budget":15000,"Actual Cost":17250}},
+    {"id":"rec03","fields":{"Project ID":"PRJ-203","Project Name":"Data warehouse","Client":"Crest","Team":"Data","Owner":"Bola","Status":"In Progress","Start Date":"2026-03-01","Due Date":"2026-06-15","Budget":30000}},
+    {"id":"rec04","fields":{"Project ID":"PRJ-204","Project Name":"Onboarding portal","Client":"Dune","Team":"Data","Owner":"Bola","Status":"Blocked","Start Date":"2026-04-10","Due Date":"2026-07-31","Budget":12000}},
+    {"id":"rec05","fields":{"Project ID":"PRJ-205","Project Name":"Mobile app","Client":"Echo","Team":"Apps","Owner":"Chidi","Status":"Completed","Start Date":"2026-03-15","Due Date":"2026-06-10","Completed Date":"2026-06-20","Budget":25000,"Actual Cost":28100}},
+    {"id":"rec06","fields":{"Project ID":"PRJ-206","Project Name":"Analytics refresh","Client":"Flux","Team":"Apps","Owner":"Chidi","Status":"Completed","Start Date":"2026-04-01","Completed Date":"2026-06-05","Budget":8000,"Actual Cost":7600}},
+    {"id":"rec07","fields":{"Project ID":"PRJ-207","Project Name":"Security audit","Client":"Glow","Team":"Platform","Owner":"Ada","Status":"Completed","Start Date":"2026-05-01","Due Date":"2026-06-25","Completed Date":"2026-06-24","Budget":9000}},
+    {"id":"rec08","fields":{"Project ID":"PRJ-208","Project Name":"Billing revamp","Client":"Halo","Team":"Platform","Owner":"Ada","Status":"Blocked","Start Date":"2026-05-20","Due Date":"2026-06-20","Budget":18000}},
+    {"id":"rec09","fields":{"Project ID":"PRJ-209","Project Name":"Support bot","Client":"Iris","Team":"Data","Owner":"","Status":"","Start Date":"2026-06-01","Due Date":"2026-08-01","Budget":6000}},
+    {"id":"rec10","fields":{"Project ID":"PRJ-210","Project Name":"HR dashboard","Client":"Jade","Team":"Apps","Owner":"Chidi","Status":"In Progress","Start Date":"2026-06-03","Due Date":"31/02/2026","Budget":"$7,500"}},
+    {"id":"rec11","fields":{"Project ID":"PRJ-211","Project Name":"Legacy cleanup","Client":"Kite","Team":"Data","Owner":"Bola","Status":"In Progress","Start Date":"2025-11-01","Due Date":"2026-02-28","Completed Date":"2026-03-10","Budget":10000,"Actual Cost":11000}},
+    {"id":"rec12","fields":{"Project ID":"PRJ-212","Project Name":"Website relaunch","Client":"Lume","Team":"Apps","Owner":"Chidi","Status":"Completed","Start Date":"2025-09-01","Due Date":"2025-12-15","Completed Date":"2025-12-12","Budget":14000,"Actual Cost":13200}}
+  ]
+}
