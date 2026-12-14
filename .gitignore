@@ -1,0 +1,13 @@
+# secrets
+.env
+.env.*
+!.env.local.example
+**/.env.local
+
+# build output
+node_modules/
+.next/
+*.tsbuildinfo
+
+# personal workflow builds
+mine*.n8n.json
