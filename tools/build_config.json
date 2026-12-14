@@ -1,0 +1,6 @@
+{
+  "_help": "Defaults for tools/build_workflow.py. Command-line flags override these. Leave a value empty to skip it.",
+  "alert_email": "chimachisom360@gmail.com",
+  "dashboard_url": "",
+  "supabase_ref": "wrlckmazmrrbruccinjr"
+}
