@@ -1,6 +1,6 @@
 # Testing evidence: Week 2 AI Operations Reporting System
 
-All periods are anchored to the reference date **30 June 2026**. Offline results come from `node tests/test_harness.js` (65 checks) and `node tests/sql_test.mjs` (20 checks on a real Postgres engine). Both run the exact code embedded in the n8n workflow against the **real** Sales sheet and People Ops API data. Rows marked **LIVE** must be confirmed on the deployed n8n + Supabase + dashboard. Tick them after your live run and add a screenshot.
+All periods are anchored to the reference date **30 June 2026**. Offline results come from `node tests/test_harness.js` (73 checks) and `node tests/sql_test.mjs` (20 checks on a real Postgres engine). Both run the exact code embedded in the n8n workflow against the **real** Sales sheet and People Ops API data. Rows marked **LIVE** must be confirmed on the deployed n8n + Supabase + dashboard. Tick them after your live run and add a screenshot.
 
 ## Evidence table
 
@@ -12,6 +12,7 @@ All periods are anchored to the reference date **30 June 2026**. Offline results
 | **Claude insight quality** | Insights use only the calculated metrics and include all required fields | Claude receives ~2,900 tokens of KPIs, trend and DQ summary, with no raw rows (checked: no lead IDs in the request). Output is a strict tool schema with executive summary, risks, actions, DQ warnings and per-department answers. The grounding check passes a faithful answer and flags invented numbers (`$987,654`, `91.3%`). **LIVE:** 3 runs reviewed, grounding score ___ ☐ | ✅ offline · ☐ live | **Fix (critical):** v2 forced `tool_choice: {type:"tool"}`, which **Sonnet 5.5 rejects with a 400**, so every run silently fell back to Haiku. Now uses `auto` + `strict: true` + an explicit instruction, `effort: medium`, and `max_tokens` 16,000 (room for adaptive thinking). A plain-text JSON reply is also accepted |
 | **Supabase and dashboard update** | Cleaned data, metrics, insights and DQ notes are saved; the dashboard shows the latest run | `finish_run` stores 148 + 12 + 92 cleaned rows, 17 DQ issues, metrics, trend and insights in one transaction. A retry does not duplicate rows. The stored rows reproduce the metrics (49 leads / 18 won / $189,450). The anon key can read, but cannot write or see settings. **LIVE:** run → dashboard shows the new run within ~30 s ☐ | ✅ offline · ☐ live | **Fix:** v2 did not store cleaned records. Added `clean_sales`, `clean_projects`, `clean_people` (per run, with `in_period` and `dq_flags`), a `latest_run_per_period` view, CSV export, and retention of the last 50 runs |
 | **Messy data handling** | Blank dates, missing statuses/amounts, invalid dates and incomplete records are handled without breaking the run | Flagged and handled: `LEAD-MISS-STATUS` (kept as a lead, excluded from won/lost), `LEAD-MISS-AMOUNT` (excluded from revenue and logged as skipped), `LEAD-MISS-SOURCE` (grouped as "(missing source)"), `LEAD-BAD-DATE` 2026-02-30 (out of all periods), `EMP-BAD-STATUS` (blank status; dates used), `EMP-MISS-OFFER` (candidate, no false flag). Synthetic: duplicates, `12k`, `1.200,50`, `31/02/2026`, DD/MM dates, empty rows, prompt injection in labels, a source down (run = partial), both AI models down (rule-based summary) | ✅ | **Fix:** removed noisy flags. a $0 amount on a Closed Lost deal is normal (every one was flagged before), as are future due dates and scheduled starts (11 before). Run status is `partial` when a source is down, and that department shows "unavailable", never misleading zeros |
+| **Business edge cases** | Numbers that are correct but misleading are labelled, and personal data is protected | Real data: open share is about 38% in every period, so no run is marked early. With June's closed deals set back to open, Last 30 days is marked early ("9 of 9 leads still open, 100% vs 37.5%"). YTD exits are 1 in each of 3 departments, so those show "Under 3" and no rate, on the dashboard and in Claude's input; with 3 exits in Engineering the count and rate show. Attrition card shows "3 of 54 people". Prompt v2.3 checked for the early, privacy and no-target rules | ✅ offline · ☐ live | **Added (v3.1):** `early_results`, `MIN_GROUP` = 3, `TARGETS`, prompt v2.3 |
 
 ## Dashboard checks (Keel, v3)
 
@@ -61,7 +62,7 @@ Find these rows in the Google Sheet and the People API, then compare them with t
 ## Re-running the evidence
 
 ```bash
-node tests/test_harness.js                          # 65 checks, real Sales + People data
+node tests/test_harness.js                          # 73 checks, real Sales + People data
 npm i @electric-sql/pglite && node tests/sql_test.mjs   # 20 checks: schema + RPCs on Postgres
 ```
 
