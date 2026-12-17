@@ -14,7 +14,7 @@
 
 **Reliability and security.** Webhook secret is used only server-side. Supabase writes go only through `security definer` RPCs callable with the service role. The dashboard uses the anon key and can only read. RLS hides settings. Labels sent to Claude are trimmed to 60 characters and marked as untrusted. An error workflow marks failed runs and emails a styled alert (Gmail) naming the failed node, stage, error and where to look first, and runs stuck as `running` for 10 minutes expire. Every run records model, prompt and code version, tokens, cost and latency. The dashboard never fills gaps with invented values: missing figures show `n/a`.
 
-**Tested.** 73 offline checks on the real Sales and People data, and 20 database checks on Postgres. See `docs/testing-evidence.md`.
+**Tested.** 73 offline checks on the real Sales and People data, 20 database checks on Postgres, and 40 sign-in and role checks against a running dashboard. See `docs/testing-evidence.md`.
 
 **Known limits**
 - Project status history isn't kept, so "active in a past period" uses the current status.
@@ -22,6 +22,8 @@
 - Project Delivery was tested offline on synthetic records (the Airtable view can't be downloaded automatically).
 - The grounding check flags numbers to verify; it doesn't prove an error.
 - Cleaned records are kept for the latest 50 runs; metrics and insights are kept forever.
+
+**Who sees what.** Everyone signs in with a personal account. Admins see everything and are the only ones who can run a report. Leadership sees the whole report but not individual People records. Sales, Delivery and People leads see only their own department, including its records. The rules are checked on the server for every page and download, not just hidden in the menu.
 
 **Business rules.** Win rate is marked early when more deals than usual are still open. Attrition is shown with its count. Department exits under 3 are hidden for privacy, and Claude never guesses why people left. Claude only calls a figure good or bad against a target, the previous period or the trend.
 
