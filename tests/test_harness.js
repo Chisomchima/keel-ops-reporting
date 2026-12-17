@@ -143,6 +143,35 @@ check('periods', 'Range outside the data rejected', ooRange.vr.valid === false);
   check('claude', 'Cache hit → $0 and cached insights', cache.p.insights_source === 'cache' && cache.p.cost_usd === 0);
 }
 
+// ---------- 5b. Business edge cases ----------
+{
+  const { realSales, realPeopleEnvelope } = require('./pipeline');
+  const ytd = periods.ytd;
+  const sys = ytd.br.claude_request.system, input = JSON.parse(ytd.br.claude_request.messages[0].content.split('\n\n')[1]);
+  check('business', 'Open share of leads reported; not early when it matches the comparison period',
+    ytd.p.metrics.sales.open_share_of_leads > 0 && ytd.p.metrics.sales.early_results === false, `${ytd.p.metrics.sales.open_share_of_leads}`);
+  // June leads mostly still open: the last 30 days should read as early, not as a decline
+  const fresh = realSales().map(r => r.date >= '2026-06-01' && r.status.startsWith('Closed') ? { ...r, status: 'Qualified' } : r);
+  const early = runPipeline({ request: req({ period: 'last_30' }), ...realSources(), sales: items(fresh) });
+  check('business', 'Mostly open recent leads → early_results + warning', early.p.metrics.sales.early_results === true
+    && early.br.dq_summary.metric_warnings.some(w => /still open/.test(w)), early.br.dq_summary.metric_warnings.find(w => /still open/.test(w)));
+  check('business', 'Few exits → low-confidence attrition warning with the count', ytd.br.dq_summary.metric_warnings.some(w => /Attrition based on only \d+ exit/.test(w)));
+  const depts = ytd.p.metrics.people.headcount_by_department;
+  const hidden = depts.filter(d => d.exits_hidden);
+  check('business', 'Departments with 1 or 2 exits hide the count and rate', hidden.length > 0 && hidden.every(d => d.exits === null && d.attrition_rate === null), hidden.map(d => d.department).join(', '));
+  check('business', 'Hidden exits also hidden from Claude', input.metrics.people.headcount_by_department.filter(d => d.exits_hidden).every(d => d.exits === null));
+  // 3 exits in one department are shown
+  const P = realPeopleEnvelope();
+  const extra = P.records.filter(r => r.department === 'Engineering' && r.status === 'Active' && r.start_date < '2025-06-01').slice(0, 2)
+    .map(r => r.employee_id);
+  P.records = P.records.map(r => extra.includes(r.employee_id) ? { ...r, status: 'Exited', exit_date: '2026-03-15' } : r);
+  const three = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), people: [{ json: P }] });
+  const eng = three.p.metrics.people.headcount_by_department.find(d => d.department === 'Engineering');
+  check('business', 'Department with 3 exits is shown', eng.exits === 3 && eng.attrition_rate > 0 && !eng.exits_hidden, JSON.stringify(eng));
+  check('business', 'No targets set → targets null and prompt forbids unanchored judgement', input.targets === null && /without calling it strong, weak/.test(sys));
+  check('business', 'Prompt tells Claude not to guess exit reasons or identify people', /never describe or try to identify the people who left/.test(sys));
+}
+
 // ---------- 6. Supabase payload ----------
 {
   const p = periods.ytd.p;
