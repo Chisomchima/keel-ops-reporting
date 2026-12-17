@@ -42,7 +42,7 @@
 - **Sidebar views, each split into tabs:** Overview (Summary, Scorecard); Sales, Project Delivery and People Operations, each with the same five tabs: Overview (KPI cards and a one-line AI takeaway), Insights (Claude's analysis plus that department's risks and related actions), Trends (monthly charts and breakdown tables), Records (cleaned rows with search, dropdown filters, a flagged-only filter, CSV export, and a detail modal per row) and Data quality (that source's issues); Risks & actions (Risks, Actions, both filterable by dropdown); Data quality (Summary, Issue log). Run details and methodology open in a modal from the report header. The tab lives in the URL (`?view=sales&tab=records`), so every page can be linked. Badges on the sidebar and on tabs show the number of risks and data issues, and `!` marks a department whose source was down. On phones the sidebar becomes a scrolling strip and modals open as bottom sheets.
 - **Feedback:** every click shows a progress bar at the top straight away and dims the old content until the new view arrives, so the page never looks frozen. While a run is in progress the page refreshes itself and shows a toast when the report is ready.
 - **Honest numbers:** every figure comes from the stored metrics. Missing values show `n/a` or "No previous figure", never a made-up zero. The "Improved" list is calculated from the metrics, not written by the AI, and the grounding line lists any number Claude quoted that isn't in the data.
-- **House style:** short, plain sentences and no em or en dashes, in the UI and in the AI text. Claude is told this in the prompt (v2.2), and the dashboard also cleans any dash that slips through when it loads a run.
+- **House style:** short, plain sentences and no em or en dashes, in the UI and in the AI text. Claude is told this in the prompt (v2.2 and later), and the dashboard also cleans any dash that slips through when it loads a run.
 
 ## Troubleshooting
 | Message | Cause | Fix |
@@ -57,7 +57,7 @@
 
 ## Tests
 ```bash
-node tests/test_harness.js                            # 65 checks on the real Sales + People data
+node tests/test_harness.js                            # 73 checks on the real Sales + People data
 npm i @electric-sql/pglite && node tests/sql_test.mjs     # 20 checks: schema + RPCs on real Postgres
 node tests/make_demo.js /tmp/demo.json && (cd ops-dashboard && DEMO_RUNS_FILE=/tmp/demo.json npm run dev)   # preview the dashboard without Supabase
 (cd ops-dashboard && npx tsc --noEmit)                # type-check the dashboard
@@ -65,6 +65,14 @@ node tests/make_demo.js /tmp/demo.json && (cd ops-dashboard && DEMO_RUNS_FILE=/t
 The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS_FILE` in production. Stop any running `npm run dev` before previewing on the same port.
 
 ## What changed (and why)
+
+### v3.1: business edge cases (prompt v2.3)
+| Change | Why |
+|---|---|
+| `open_share_of_leads` and `early_results` on Sales | A short, recent period has more deals still open, so a lower win rate there is often timing, not a real drop |
+| Attrition shown as "X of Y people", plus a low-confidence warning under 5 exits | With about 18 people per department, one exit moves the rate by 5 points |
+| Department exits under 3 hidden (`MIN_GROUP`) | Privacy: a small number plus a department and month can identify a person |
+| Optional `TARGETS`; prompt v2.3 forbids judging a figure with nothing to compare it to | Without a goal, "a strong 60% win rate" is opinion, not data |
 
 ### v3: Keel dashboard and v2.2 prompt
 | Change | Why |
@@ -110,6 +118,10 @@ The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS
 | | Duplicate IDs | First kept, the rest logged (People: exact duplicates only, so rehires stay) |
 | | Status vs dates disagree | `status_date_mismatch` with the action taken |
 | | Small samples, division by zero | `null` plus a warning; low-confidence notes for Claude |
+| Business | Recent deals not closed yet, so win rate and revenue look worse | If more of the period's leads are still open than in the comparison period (10+ points), the run is marked `early_results`, the win rate card says "Early: X of Y leads still open", and Claude is told not to call it a decline |
+| | Small teams make attrition jump (1 exit in 18 people is 5.6%) | Attrition is shown with its count ("3 of 54 people"), a warning under 5 exits, and Claude gives counts with small-sample rates |
+| | One person's exit could be identified from a department breakdown | Departments with 1 or 2 exits show "Under 3" and no rate, on the dashboard and in Claude's input. Claude is told never to identify leavers or guess why they left |
+| | No targets, so "strong" or "weak" means nothing | `TARGETS` in `code/02_build_report.js` (empty by default). Claude judges a metric only against a target, the comparison period or the trend |
 | AI | Claude down / overloaded / refusal / truncated / plain-text reply | Fallback model → rule-based; JSON in text accepted; tokens still costed |
 | | Claude quotes numbers not in the data | Grounding check lists them on the dashboard |
 | | Instructions hidden in data labels | Labels cleaned and capped at 60 chars; the prompt marks them as untrusted |
