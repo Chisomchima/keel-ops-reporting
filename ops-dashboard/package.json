@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "add-user": "node scripts/add-user.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start"
