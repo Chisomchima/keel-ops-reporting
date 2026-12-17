@@ -4,6 +4,7 @@ export type LeadSourceRow = {
 };
 export type SalesMetrics = {
   total_leads: number; closed_won_deals: number; closed_lost_deals: number; open_deals: number;
+  open_share_of_leads?: number | null; early_results?: boolean;   // missing on runs before v2.3
   pipeline_value: number | null; revenue_won: number | null; win_rate: number | null;
   marketing_spend: number | null; cost_per_lead: number | null; marketing_spend_basis?: string;
   revenue_to_spend_ratio: number | null; pipeline_to_spend_ratio: number | null; average_deal_size_won: number | null;
