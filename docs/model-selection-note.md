@@ -42,7 +42,7 @@ If Sonnet errors or is overloaded, the report still gets AI insights from a diff
 
 ## Prompt version
 
-Runs record `prompt_version`. **v2.2** (current) adds one writing rule: short, plain sentences for busy executives, and no em or en dashes. It doesn't change the input, the tool schema or the model settings, so cost and token figures from v2.1 runs still compare. Note that the insight cache keys on the prompt version, so the first v2.2 run for each period calls Claude again.
+Runs record `prompt_version`. **v2.3** (current) adds four business rules: describe win rate as early when `early_results` is set, give counts with small-sample rates, never guess hidden exit counts or why people left, and judge a figure only against a target, the comparison period or the trend. The input gains `targets` (null unless set) and two Sales fields, a few dozen tokens. **v2.2** added one writing rule: short, plain sentences for busy executives, and no em or en dashes. It doesn't change the input, the tool schema or the model settings, so cost and token figures from v2.1 runs still compare. Note that the insight cache keys on the prompt version, so the first v2.2 run for each period calls Claude again.
 
 ## One thing I learned
 
