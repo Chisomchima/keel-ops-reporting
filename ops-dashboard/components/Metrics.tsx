@@ -15,6 +15,7 @@ function sub(dept: Dept, key: string, cur: object): string | null {
   if (dept === 'people' && key === 'active_headcount') return `from ${fmt.num(v('headcount_at_start'))} at period start`;
   if (dept === 'people' && key === 'new_hires') return `${fmt.num(v('exits'))} ${v('exits') === 1 ? 'exit' : 'exits'} in the same period`;
   if (dept === 'sales' && key === 'win_rate' && (cur as { early_results?: boolean }).early_results === true) return `Early: ${fmt.num(v('open_deals'))} of ${fmt.num(v('total_leads'))} leads still open`;
+  if (dept === 'people' && key === 'attrition_rate' && v('attrition_rate') != null) return `${fmt.num(v('exits'))} of ${fmt.num(v('headcount_at_start'))} people`;
   if (dept === 'sales' && key === 'pipeline_value') return `${fmt.num(v('open_deals'))} open deals`;
   return null;
 }
