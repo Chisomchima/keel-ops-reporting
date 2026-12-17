@@ -72,6 +72,7 @@ const MAX_CLEAN_ROWS  = 5000;        // per source, stored in Supabase
 const MAX_TOKENS      = 16000;       // room for adaptive thinking + the tool call; billing is on actual use
 const EFFORT          = 'medium';    // summarising pre-computed KPIs: medium is enough, keeps latency/cost down
 const FALLBACK_MODEL  = { 'claude-sonnet-5-5': 'claude-haiku-5-5', 'claude-haiku-5-5': 'claude-sonnet-5-5' };
+const EARLY_OPEN_GAP  = 0.10;        // open share this much above the comparison period = results still early
 // ---------------------------------------------------------------------
 
 const ctx = $('Validate Request').first().json;
@@ -443,6 +444,7 @@ function calc(s, e, log) {
   const pipeline_value = amountSum(open, 'pipeline value');
   const closed = won.length + lost.length;
   const win_rate = closed ? round(won.length / closed, 4) : null;
+  const open_share_of_leads = ratio(open.length, leads.length);
   if (!closed) warn.push('Win rate not calculable: no closed deals in period');
   else if (closed < 5) warn.push(`Win rate based on only ${closed} closed deal(s): low confidence`);
   const sp = spendFor(s, e, leads);
@@ -520,6 +522,7 @@ function calc(s, e, log) {
   return {
     metrics: {
       sales: { total_leads: leads.length, closed_won_deals: won.length, closed_lost_deals: lost.length, open_deals: open.length,
+        open_share_of_leads, early_results: false,
         pipeline_value, revenue_won, win_rate, marketing_spend, cost_per_lead,
         revenue_to_spend_ratio: ratio(revenue_won, marketing_spend, 2), pipeline_to_spend_ratio: ratio(pipeline_value, marketing_spend, 2),
         average_deal_size_won: won.length ? ratio(revenue_won, won.filter(r => r.amount != null).length, 2) : null,
@@ -543,6 +546,16 @@ function calc(s, e, log) {
 
 const current = calc(start, end, true);
 const previous = prevStart ? calc(prevStart, prevEnd, false) : null;
+
+// Deals take time to close: if more of this period's leads are still open than in the
+// comparison period, a lower win rate or revenue may just mean "not closed yet".
+{
+  const cs = current.metrics.sales, ps = previous && previous.metrics.sales;
+  if (cs.open_share_of_leads != null && ps && ps.open_share_of_leads != null && cs.open_share_of_leads - ps.open_share_of_leads >= EARLY_OPEN_GAP) {
+    cs.early_results = true;
+    current.warnings.push(`${cs.open_deals} of ${cs.total_leads} leads in the period are still open (${round(cs.open_share_of_leads * 100, 1)}% vs ${round(ps.open_share_of_leads * 100, 1)}% in the comparison period): win rate and revenue are early and may still rise`);
+  }
+}
 
 // Monthly trend inside the selected period (for the dashboard and Claude)
 const trend = [];
@@ -629,6 +642,7 @@ Rules:
 - Rates and ratios named *_rate or *_share are decimals (0.25 = 25%); present them as percentages with one decimal place. *_to_spend_ratio values are multiples (2.5 = 2.5x).
 - When comparing periods, say whether a metric improved, declined, or stayed roughly stable (changes under ~5% relative are stable). If comparison_metrics is null, do not claim any trend versus a previous period.
 - Call out small samples (e.g. fewer than 5 closed deals or completed projects, months marked partial) as low-confidence instead of trends.
+- If metrics.sales.early_results is true, many of this period's deals have not closed yet. Describe win rate and revenue as early, not as a decline, and don't make them a risk on that basis alone.
 - null means not calculable; explain using the warnings if possible. A whole department set to null means its source was unavailable.
 - If a source is not "ok" in source_health, say that department's figures are incomplete or missing, and don't analyse its trends.
 - Only list risks and actions the data supports. If nothing meaningful, return an empty list and say so in the summary.
