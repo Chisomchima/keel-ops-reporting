@@ -238,7 +238,10 @@ function Trends({ dept, metrics, trend }: { dept: Dept; metrics: Metrics; trend:
     </Section>
     <Section title="Departments" sub="Headcount at period end, hiring and attrition">
       <BarTable caption="Headcount by department" labelH="Department" rows={depts} label="department" bar="active_headcount" barName="Headcount" barF={fmt.num}
-        cols={[{ h: 'Applications', k: 'applications', f: fmt.num }, { h: 'Hires', k: 'new_hires', f: fmt.num }, { h: 'Exits', k: 'exits', f: fmt.num }, { h: 'Attrition', k: 'attrition_rate', f: fmt.pct }]} />
+        cols={[{ h: 'Applications', k: 'applications', f: fmt.num }, { h: 'Hires', k: 'new_hires', f: fmt.num },
+          { h: 'Exits', k: 'exits', f: fmt.num, cell: r => r.exits_hidden ? 'Under 3' : null },
+          { h: 'Attrition', k: 'attrition_rate', f: fmt.pct, cell: r => r.exits_hidden ? 'Hidden' : r.attrition_rate != null ? `${fmt.pct(r.attrition_rate)} (${r.exits} of ${r.headcount_at_start})` : null }]} />
+      {depts.some(d => d.exits_hidden) && <p className="chart-note">Exits are hidden for departments with fewer than 3, so no one can be picked out.</p>}
     </Section>
   </>);
 }

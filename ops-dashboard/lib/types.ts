@@ -23,7 +23,7 @@ export type PeopleMetrics = {
   upcoming_starts: number; active_headcount: number; headcount_at_start: number;
   time_to_hire_days: number | null; offer_acceptance_time_days: number | null; attrition_rate: number | null;
   headcount_by_department: { department: string; active_headcount: number; headcount_at_start: number; applications: number;
-    new_hires: number; exits: number; attrition_rate: number | null }[];
+    new_hires: number; exits: number | null; attrition_rate: number | null; exits_hidden?: boolean }[];
 };
 export type Metrics = { sales: SalesMetrics | null; delivery: DeliveryMetrics | null; people: PeopleMetrics | null };
 
