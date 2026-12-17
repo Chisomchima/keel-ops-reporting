@@ -97,7 +97,7 @@ export function ColumnChart({ title, points, series, f, axisF, mode = 'single', 
 }
 
 /** A ranked table with an inline bar on one column: for breakdowns (lead sources, teams, departments). */
-export type BarCol<T> = { h: string; k: keyof T; f: Formatter; muted?: boolean };
+export type BarCol<T> = { h: string; k: keyof T; f: Formatter; muted?: boolean; cell?: (row: T) => string | null };
 export function BarTable<T extends Record<string, unknown>>({ rows, label, labelH, bar, barF, cols, caption, stackK, stackName, barName, empty }: {
   rows: T[]; label: keyof T; labelH: string; bar: keyof T; barF: Formatter; cols: BarCol<T>[]; caption: string;
   stackK?: keyof T; stackName?: string; barName: string; empty?: string;
@@ -128,7 +128,7 @@ export function BarTable<T extends Record<string, unknown>>({ rows, label, label
                   </span>
                   <span className="bt-v">{barF(v)}</span>
                 </td>
-                {cols.map(c => <td key={String(c.k)} className={`n${c.muted ? ' mut' : ''}`}>{c.f(r[c.k] as number)}</td>)}
+                {cols.map(c => <td key={String(c.k)} className={`n${c.muted ? ' mut' : ''}`}>{c.cell?.(r) ?? c.f(r[c.k] as number)}</td>)}
               </tr>
             );
           })}
