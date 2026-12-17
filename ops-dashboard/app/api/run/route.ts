@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { canRun } from '@/lib/access';
+import { getSession } from '@/lib/auth';
 
 // Server-side proxy for the Run button. The browser never sees the n8n URL or secret.
 const PERIODS = ['last_30', 'last_90', 'ytd', 'custom'];
@@ -6,6 +8,9 @@ const MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5'];
 const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 export async function POST(req: Request) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+  if (!canRun(session.role)) return NextResponse.json({ error: 'Only admins can run reports' }, { status: 403 });
   const url = process.env.N8N_WEBHOOK_URL, secret = process.env.N8N_WEBHOOK_SECRET;
   if (!url || !secret) return NextResponse.json({ error: 'Server is missing N8N_WEBHOOK_URL or N8N_WEBHOOK_SECRET' }, { status: 500 });
 
