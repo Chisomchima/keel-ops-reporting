@@ -506,6 +506,7 @@ function calc(s, e, log) {
   const offerTimes = offers.filter(p => p.applied && p.offer >= p.applied).map(p => daysBetween(p.applied, p.offer));
   const attrition_rate = activeAtStart.length ? round(exits.length / activeAtStart.length, 4) : null;
   if (!activeAtStart.length && people.length) warn.push('Attrition rate not calculable: zero headcount at period start');
+  if (exits.length && exits.length < 5) warn.push(`Attrition based on only ${exits.length} exit(s) out of ${activeAtStart.length} people: low confidence`);
   if (hires.length && hires.length < 3) warn.push(`Time to hire based on only ${hireTimes.length} hire(s): low confidence`);
   const depts = [...new Set(people.map(p => p.dept))].sort();
   const by_department = depts.map(d => {
@@ -641,7 +642,7 @@ Rules:
 - Use ONLY the numbers provided. Never invent figures, totals or percentages that are not in the input. You may round.
 - Rates and ratios named *_rate or *_share are decimals (0.25 = 25%); present them as percentages with one decimal place. *_to_spend_ratio values are multiples (2.5 = 2.5x).
 - When comparing periods, say whether a metric improved, declined, or stayed roughly stable (changes under ~5% relative are stable). If comparison_metrics is null, do not claim any trend versus a previous period.
-- Call out small samples (e.g. fewer than 5 closed deals or completed projects, months marked partial) as low-confidence instead of trends.
+- Call out small samples (e.g. fewer than 5 closed deals, completed projects or exits, months marked partial) as low-confidence instead of trends. For a rate built on fewer than 5 events, give the count with it, e.g. "1 of 18 people (5.6%)".
 - If metrics.sales.early_results is true, many of this period's deals have not closed yet. Describe win rate and revenue as early, not as a decline, and don't make them a risk on that basis alone.
 - null means not calculable; explain using the warnings if possible. A whole department set to null means its source was unavailable.
 - If a source is not "ok" in source_health, say that department's figures are incomplete or missing, and don't analyse its trends.
