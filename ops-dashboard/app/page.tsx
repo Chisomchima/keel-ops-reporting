@@ -11,9 +11,13 @@ import type { Badges } from '@/components/Sidebar';
 import type { TabBadges } from '@/components/Tabs';
 import { EmptyState, RunningState } from '@/components/States';
 import { DEPT_META, type Dept } from '@/lib/kpis';
+import { redirect } from 'next/navigation';
+import { canSeeRecords, canView, homeView, seesWholeReport, visibleIssues } from '@/lib/access';
+import { getSession } from '@/lib/auth';
+import type { Role } from '@/lib/roles';
 import { getCleanSource, getRun, latestPerPeriod, listRuns } from '@/lib/supabase';
 import type { DqIssue, LatestPerPeriod, ReportRun, RunOption } from '@/lib/types';
-import { parseTab, parseView, type DeptTab, type ViewKey } from '@/lib/views';
+import { parseTab, parseView, viewHref, type DeptTab, type ViewKey } from '@/lib/views';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +26,16 @@ const isDept = (v: ViewKey): v is Dept => (DEPTS as string[]).includes(v);
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ run?: string; view?: string; tab?: string }> }) {
   const { run: runParam, view: viewParam, tab: tabParam } = await searchParams;
-  const view = parseView(viewParam);
+  const session = await getSession();
+  if (!session) redirect('/login');
+  const role = session.role;
+  const asked = parseView(viewParam);
+  const runOk = runParam && /^[0-9a-f-]{36}$/i.test(runParam) ? runParam : undefined;
+  // A link to a view this role can't open lands on the role's own view instead
+  if (!canView(role, asked)) {
+    if (viewParam) redirect(viewHref(runOk, homeView(role)));
+  }
+  const view = canView(role, asked) ? asked : homeView(role);
   const tab = parseTab(view, tabParam);
 
   let runs: RunOption[] = [], latest: LatestPerPeriod[] = [];
@@ -38,11 +51,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
     );
   }
 
-  const id = runParam && /^[0-9a-f-]{36}$/i.test(runParam) ? runParam : runs[0]?.id;
+  const id = runOk ?? runs[0]?.id;
   if (!id) return (
     <Shell runs={runs} latest={latest}>
       <EmptyState title="No reports yet">
-        <p className="mut">Choose a period and a model above, then select <b>Run report</b>. The first report takes about a minute.</p>
+        <p className="mut">{role === 'admin' ? <>Choose a period and a model above, then select <b>Run report</b>. The first report takes about a minute.</> : 'An admin needs to run the first report. It will show here once it has finished.'}</p>
       </EmptyState>
     </Shell>
   );
@@ -50,7 +63,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
   let data: Awaited<ReturnType<typeof getRun>>;
   try { data = await getRun(id); }
   catch { return <Shell runs={runs} latest={latest}><EmptyState tone="crit" title="Report not found"><p className="mut">It may have been deleted. Pick another report from History.</p></EmptyState></Shell>; }
-  const { run, dq } = data;
+  const run = data.run, dq = visibleIssues(role, data.dq);
 
   if (run.status === 'running') return (
     <Shell runs={runs} latest={latest} run={run} view={view} tab={tab}>
@@ -76,17 +89,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
       tabAside={isDept(view) ? <SourcePill dept={view} health={run.source_health ?? undefined} /> : undefined}>
       <ReadyToast runId={run.id} status={run.status} />
       {showNotice && <Notice tone={run.status === 'partial' || run.status === 'failed' ? 'warn' : 'info'} items={notes} />}
-      <View view={view} tab={tab} run={run} dq={dq} />
+      <View view={view} tab={tab} run={run} dq={dq} role={role} />
     </Shell>
   );
 }
 
 /** Only the selected view and tab are fetched and rendered, so each page stays light. */
-async function View({ view, tab, run, dq }: { view: ViewKey; tab: string; run: ReportRun; dq: DqIssue[] }) {
+async function View({ view, tab, run, dq, role }: { view: ViewKey; tab: string; run: ReportRun; dq: DqIssue[]; role: Role }) {
   const ai = run.insights;
   if (isDept(view)) {
-    const records = tab === 'records' ? await getCleanSource(run.id, DEPT_META[view].sourceKey).catch(() => []) : undefined;
-    return <DeptPage dept={view} tab={tab as DeptTab} run={run} dq={dq} records={records} />;
+    const allowed = canSeeRecords(role, view);
+    const records = tab === 'records' && allowed ? await getCleanSource(run.id, DEPT_META[view].sourceKey).catch(() => []) : undefined;
+    return <DeptPage dept={view} tab={tab as DeptTab} run={run} dq={dq} records={records} canSeeRecords={allowed} wholeReport={seesWholeReport(role)} />;
   }
   switch (view) {
     case 'risks':

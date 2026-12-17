@@ -85,11 +85,17 @@ export function deptInsights(dept: Dept, ai: Insights | null) {
 export const deptIssues = (dept: Dept, dq: DqIssue[]) => dq.filter(i => i.department === DEPT_META[dept].label);
 
 /* ---------- The page ---------- */
-export function DeptPage({ dept, tab, run, dq, records }: { dept: Dept; tab: DeptTab; run: ReportRun; dq: DqIssue[]; records?: Row[] }) {
+export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wholeReport = true }: { dept: Dept; tab: DeptTab; run: ReportRun; dq: DqIssue[]; records?: Row[]; canSeeRecords?: boolean; wholeReport?: boolean }) {
   const m = run.metrics?.[dept] ?? null;
   const health = run.source_health ?? undefined;
   switch (tab) {
     case 'records': {
+      if (!canSeeRecords) return (
+        <section className="panel" aria-label={`${DEPT_META[dept].title} records`}>
+          <div className="panel-head"><h2>Records in this period</h2></div>
+          <p className="empty-line">Individual {DEPT_META[dept].title} records are restricted to that department&rsquo;s lead and admins. The figures on the other tabs are aggregates.</p>
+        </section>
+      );
       const r = RECORDS[dept];
       return (
         <section className="panel" aria-label={`${DEPT_META[dept].title} records`}>
@@ -130,7 +136,7 @@ export function DeptPage({ dept, tab, run, dq, records }: { dept: Dept; tab: Dep
         <section className="panel" aria-labelledby="h-dacts">
           <div className="panel-head"><h2 id="h-dacts">Related actions</h2></div>
           <ActionList actions={actions} empty="No actions mention this department." />
-          {run.insights?.recommended_actions?.length ? <Link className="more" href={viewHref(run.id, 'risks', 'actions')}>All recommended actions →</Link> : null}
+          {wholeReport && run.insights?.recommended_actions?.length ? <Link className="more" href={viewHref(run.id, 'risks', 'actions')}>All recommended actions →</Link> : null}
         </section>
       </div>
     </>);
