@@ -14,7 +14,7 @@
 
 **Reliability and security.** Webhook secret is used only server-side. Supabase writes go only through `security definer` RPCs callable with the service role. The dashboard uses the anon key and can only read. RLS hides settings. Labels sent to Claude are trimmed to 60 characters and marked as untrusted. An error workflow marks failed runs and emails a styled alert (Gmail) naming the failed node, stage, error and where to look first, and runs stuck as `running` for 10 minutes expire. Every run records model, prompt and code version, tokens, cost and latency. The dashboard never fills gaps with invented values: missing figures show `n/a`.
 
-**Tested.** 65 offline checks on the real Sales and People data, and 20 database checks on Postgres. See `docs/testing-evidence.md`.
+**Tested.** 73 offline checks on the real Sales and People data, and 20 database checks on Postgres. See `docs/testing-evidence.md`.
 
 **Known limits**
 - Project status history isn't kept, so "active in a past period" uses the current status.
@@ -23,6 +23,8 @@
 - The grounding check flags numbers to verify; it doesn't prove an error.
 - Cleaned records are kept for the latest 50 runs; metrics and insights are kept forever.
 
-**Writing style.** Prompt v2.2 asks Claude for short, plain sentences with no em or en dashes; the dashboard also removes any that slip through.
+**Business rules.** Win rate is marked early when more deals than usual are still open. Attrition is shown with its count. Department exits under 3 are hidden for privacy, and Claude never guesses why people left. Claude only calls a figure good or bad against a target, the previous period or the trend.
+
+**Writing style.** Prompt v2.2 and later ask Claude for short, plain sentences with no em or en dashes; the dashboard also removes any that slip through.
 
 **Run it.** Run `01_supabase_schema.sql` in the Supabase SQL Editor (it includes the grants and a schema-cache reload). Then `python3 tools/build_workflow.py --supabase-ref <ref> --out my.n8n.json`, import it and the error workflow, add credentials, pick the Airtable table, and activate. Finally `cd ops-dashboard && npm i && npm run dev`.
