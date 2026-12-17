@@ -9,7 +9,7 @@ const REF_DATE       = '2026-06-30';         // brief's reference date: never "t
 const DATA_START     = '2025-01-01';         // sources cover Jan 2025 to Jun 2026
 const DEFAULT_MODEL  = 'claude-sonnet-5-5';
 const ALLOWED_MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5'];   // DB allowlist is checked again in start_run
-const PROMPT_VERSION = 'v2.2';
+const PROMPT_VERSION = 'v2.3';
 const CODE_VERSION   = '2.1.0';
 const MAX_CUSTOM_DAYS = 731;
 
