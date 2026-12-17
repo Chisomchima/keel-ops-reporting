@@ -14,7 +14,7 @@ const SHORT: Record<Period, string> = { last_30: '30 days', last_90: '90 days', 
 
 // The control bar lives in the sticky top bar and never changes size: custom dates open in a
 // popover and status messages float below, so nothing on the page jumps when you use it.
-export default function Toolbar({ latest, currentPeriod, currentId, view = 'overview', tab }: { latest: LatestPerPeriod[]; currentPeriod?: string; currentId?: string; view?: ViewKey; tab?: string }) {
+export default function Toolbar({ latest, currentPeriod, currentId, view = 'overview', tab, canRun = false }: { latest: LatestPerPeriod[]; currentPeriod?: string; currentId?: string; view?: ViewKey; tab?: string; canRun?: boolean }) {
   const router = useRouter();
   const [period, setPeriod] = useState<Period>((PERIODS as readonly string[]).includes(currentPeriod ?? '') ? currentPeriod as Period : 'last_30');
   const [model, setModel] = useState('claude-sonnet-5-5');
@@ -46,7 +46,7 @@ export default function Toolbar({ latest, currentPeriod, currentId, view = 'over
     setDatesOpen(false);
     const r = latest.find(x => x.period_key === p);
     if (r && r.id !== currentId) { startNav(); router.push(viewHref(r.id, view, tab), { scroll: false }); }
-    else if (!r) setMsg({ tone: 'info', text: `No ${PERIOD_NAMES[p].toLowerCase()} report yet. Select Run report to create one.` });
+    else if (!r) setMsg({ tone: 'info', text: `No ${PERIOD_NAMES[p].toLowerCase()} report yet. ${canRun ? 'Select Run report to create one.' : 'Ask an admin to run one.'}` });
   }
 
   async function run() {
@@ -76,7 +76,7 @@ export default function Toolbar({ latest, currentPeriod, currentId, view = 'over
     <div className="toolbar">
       <div className="seg-wrap" ref={datesRef}>
         <div className="seg" role="radiogroup" aria-label="Reporting period">
-          {PERIODS.map(p => {
+          {PERIODS.filter(p => canRun || p !== 'custom').map(p => {
             const has = p === 'custom' || latest.some(x => x.period_key === p);
             return (
               <button key={p} type="button" role="radio" aria-checked={period === p} className={`seg-btn${period === p ? ' on' : ''}${has ? '' : ' empty'}`}
@@ -101,6 +101,7 @@ export default function Toolbar({ latest, currentPeriod, currentId, view = 'over
         )}
       </div>
 
+      {canRun && (<>
       <label className="select">
         <span className="sr-only">AI model</span>
         <select value={model} onChange={e => setModel(e.target.value)} disabled={busy}>
@@ -112,6 +113,7 @@ export default function Toolbar({ latest, currentPeriod, currentId, view = 'over
         {busy ? <span className="spinner" aria-hidden="true" /> : <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7-4.5z" /></svg>}
         <span className="btn-label">{busy ? 'Starting…' : 'Run report'}</span>
       </button>
+      </>)}
 
       <div className="tb-float" aria-live="polite">
         {msg && <p className={`tb-msg ${msg.tone}`} role="status">{msg.text}</p>}

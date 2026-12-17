@@ -15,15 +15,16 @@ const ICONS: Record<ViewKey, ReactNode> = {
 
 /** Report navigation. Desktop: a sticky left rail. Phones: a scrollable bar under the top bar.
  *  Each item opens a view; the view's own tabs (components/Tabs.tsx) split it into focused pages. */
-export default function Sidebar({ runId, view, badges = {}, disabled }: { runId?: string; view: ViewKey; badges?: Badges; disabled?: boolean }) {
-  const groups = [...new Set(VIEWS.map(v => v.group))];
+export default function Sidebar({ runId, view, badges = {}, disabled, allowed }: { runId?: string; view: ViewKey; badges?: Badges; disabled?: boolean; allowed: readonly ViewKey[] }) {
+  const views = VIEWS.filter(v => allowed.includes(v.key));
+  const groups = [...new Set(views.map(v => v.group))];
   return (
     <nav className="sidebar" aria-label="Report sections">
       {groups.map(g => (
         <div key={g} className="sb-group">
           <div className="sb-label">{g}</div>
           <ul>
-            {VIEWS.filter(v => v.group === g).map(v => {
+            {views.filter(v => v.group === g).map(v => {
               const b = badges[v.key];
               const inner = (<>
                 <svg viewBox="0 0 16 16" aria-hidden="true">{ICONS[v.key]}</svg>

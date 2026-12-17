@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { ACCESS, canRun } from '@/lib/access';
+import { getSession } from '@/lib/auth';
 import { dateRange, dateTime, modelName, PERIOD_NAMES } from '@/lib/format';
 import type { LatestPerPeriod, ReportRun, RunOption } from '@/lib/types';
 import { VIEWS, type ViewKey } from '@/lib/views';
@@ -12,12 +14,14 @@ import Toolbar from './Toolbar';
 import { RUN_LABEL, RUN_TONE, StatusDot } from './ui';
 
 /** Top bar, sidebar, report header and the view's tabs. Every view sits inside this shell. */
-export function Shell({ runs, latest, run, view = 'overview', tab, badges, tabBadges, tabAside, children }: {
+export async function Shell({ runs, latest, run, view = 'overview', tab, badges, tabBadges, tabAside, children }: {
   runs: RunOption[]; latest: LatestPerPeriod[]; run?: ReportRun; view?: ViewKey; tab?: string;
   badges?: Badges; tabBadges?: TabBadges; tabAside?: ReactNode; children: ReactNode;
 }) {
   const viewLabel = VIEWS.find(v => v.key === view)?.label ?? 'Overview';
   const ready = !!run && run.status !== 'running' && !!run.metrics;
+  const session = await getSession();
+  const access = session ? ACCESS[session.role] : null;
   return (
     <>
       <a className="skip" href="#content">Skip to report</a>
@@ -25,13 +29,19 @@ export function Shell({ runs, latest, run, view = 'overview', tab, badges, tabBa
         <div className="topbar-in">
           <Brand />
           <div className="topbar-controls">
-            <Toolbar latest={latest} currentPeriod={run?.period_key} currentId={run?.id} view={view} tab={tab} />
+            <Toolbar latest={latest} currentPeriod={run?.period_key} currentId={run?.id} view={view} tab={tab} canRun={!!session && canRun(session.role)} />
             {runs.length > 0 && <HistoryMenu runs={runs} currentId={run?.id} view={view} tab={tab} />}
+            {session && access && (
+              <form className="account" method="post" action="/api/logout">
+                <span className="account-who"><b>{session.user}</b> · {access.label}</span>
+                <button type="submit">Sign out</button>
+              </form>
+            )}
           </div>
         </div>
       </div>
       <div className="app">
-        <Sidebar runId={run?.id} view={view} badges={badges} disabled={!ready} />
+        <Sidebar runId={run?.id} view={view} badges={badges} disabled={!ready} allowed={access?.views ?? []} />
         <div className="app-main">
           <header className="report-head">
             <div className="rh-row">
