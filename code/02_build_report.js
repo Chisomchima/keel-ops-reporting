@@ -74,6 +74,9 @@ const EFFORT          = 'medium';    // summarising pre-computed KPIs: medium is
 const FALLBACK_MODEL  = { 'claude-sonnet-5-5': 'claude-haiku-5-5', 'claude-haiku-5-5': 'claude-sonnet-5-5' };
 const MIN_GROUP       = 3;           // department exits below this are hidden, so one person's exit can't be picked out
 const EARLY_OPEN_GAP  = 0.10;        // open share this much above the comparison period = results still early
+// Targets set by the business, e.g. { sales: { win_rate: 0.4 }, people: { attrition_rate: 0.05 } }.
+// Empty means none are set, and Claude only compares against the previous period.
+const TARGETS = {};
 // ---------------------------------------------------------------------
 
 const ctx = $('Validate Request').first().json;
@@ -648,6 +651,7 @@ Rules:
 - Call out small samples (e.g. fewer than 5 closed deals, completed projects or exits, months marked partial) as low-confidence instead of trends. For a rate built on fewer than 5 events, give the count with it, e.g. "1 of 18 people (5.6%)".
 - If metrics.sales.early_results is true, many of this period's deals have not closed yet. Describe win rate and revenue as early, not as a decline, and don't make them a risk on that basis alone.
 - A department with exits_hidden had 1 or 2 exits; the number is hidden to protect privacy. Never guess it, and never describe or try to identify the people who left. Don't guess why anyone left: the data has no reasons.
+- targets holds the goals the business has set. Judge a metric as good or bad only against its target, the comparison period or the monthly trend. If none of these exists for a metric, report the figure without calling it strong, weak, healthy or poor.
 - null means not calculable; explain using the warnings if possible. A whole department set to null means its source was unavailable.
 - If a source is not "ok" in source_health, say that department's figures are incomplete or missing, and don't analyse its trends.
 - Only list risks and actions the data supports. If nothing meaningful, return an empty list and say so in the summary.
@@ -694,6 +698,7 @@ const dqForClaude = {
 };
 const claudeInput = {
   reporting_period: { label: ctx.period_label, start, end, reference_date: REF_DATE },
+  targets: Object.keys(TARGETS).length ? TARGETS : null,
   comparison_period: prevStart ? { start: prevStart, end: prevEnd, basis: ctx.comparison_basis } : null,
   metrics: forClaude(current.metrics),
   comparison_metrics: previous ? forClaude(previous.metrics) : null,
