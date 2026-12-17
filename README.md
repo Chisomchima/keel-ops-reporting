@@ -33,7 +33,7 @@
         -H "Content-Type: application/json" -d '{"period":"last_30","model":"claude-sonnet-5-5"}'
    ```
    (Or point the dashboard's `N8N_WEBHOOK_URL` at the test URL and click *Run report*.) In *Build Report* output, check `source_health` (Sales 148, People 92, Airtable = the view's count) and `dq_summary.column_map`. If an Airtable column wasn't detected, set it in `PIN.projects` in `code/02_build_report.js` and rebuild. Then set `EXPECTED_MIN_ROWS.projects` to about 80% of the real count.
-6. **Dashboard:** `cd ops-dashboard && cp .env.local.example .env.local`, fill it in (the Supabase **publishable/anon** key, never the service_role key; `N8N_WEBHOOK_SECRET` must match step 3), then `npm install && npm run dev` and open http://localhost:3000. Set `DASHBOARD_USER`/`DASHBOARD_PASSWORD` before deploying.
+6. **Dashboard:** `cd ops-dashboard && cp .env.local.example .env.local`, fill it in (the Supabase **publishable/anon** key, never the service_role key; `N8N_WEBHOOK_SECRET` must match step 3), then `npm install`. Set up sign-in (see *Roles and sign-in* below): `SESSION_SECRET` and one `DASHBOARD_ACCOUNTS` entry per person. Then `npm run dev` and open http://localhost:3000.
    - Stop `npm run dev` before running `npm run build` in the same folder: both use `.next`, and running them together breaks the dev server ("Cannot find module", Internal Server Error). To recover: `rm -rf .next && npm run dev`.
 7. **After changing anything in `code/`:** run `tools/build_workflow.py` again and re-import both workflow files into n8n.
 
@@ -44,12 +44,31 @@
 - **Honest numbers:** every figure comes from the stored metrics. Missing values show `n/a` or "No previous figure", never a made-up zero. The "Improved" list is calculated from the metrics, not written by the AI, and the grounding line lists any number Claude quoted that isn't in the data.
 - **House style:** short, plain sentences and no em or en dashes, in the UI and in the AI text. Claude is told this in the prompt (v2.2 and later), and the dashboard also cleans any dash that slips through when it loads a run.
 
+## Roles and sign-in
+Everyone signs in with their own account at `/login`. A session lasts 8 hours; **Sign out** is in the top bar.
+
+| Role | Sees | Individual records and CSV | Run report |
+|---|---|---|---|
+| `admin` (super admin) | Every view | Sales, Delivery, People | Yes |
+| `leadership` | Every view | Sales and Delivery (People records are restricted) | No |
+| `sales` | Sales only | Sales | No |
+| `delivery` | Project Delivery only | Projects | No |
+| `people` | People Operations only | People | No |
+
+- **Add a person:** `cd ops-dashboard && npm run add-user -- <username> <role>`. It prints an account entry and a generated password. Add the entry to `DASHBOARD_ACCOUNTS` (comma separated) in `.env.local` and in Vercel, then restart or redeploy. Share the password privately.
+- **Remove a person or change a role:** edit or delete their entry. It takes effect on their next click, and a new password signs out their old sessions.
+- **Where it's enforced:** the middleware turns away anyone signed out and sends a role to its own view. The page, the records query and both API routes check the role again, so a hand-typed URL or API call gets nothing it shouldn't. Data quality issues that name People records follow the People records rule.
+- Passwords are stored only as scrypt hashes. Five wrong passwords lock a username for 15 minutes (per server instance). Only admins can start a run, which is the step that costs money.
+- The rules live in `ops-dashboard/lib/access.ts`. To let department leads also see the company Overview, add `'overview'` to their `views`.
+
 ## Troubleshooting
 | Message | Cause | Fix |
 |---|---|---|
 | `Could not find the table 'public.report_runs' in the schema cache` (PGRST205) | The schema SQL hasn't been run on this project | Run `01_supabase_schema.sql` in the Supabase SQL Editor |
 | `permission denied for table report_runs` (42501) | Newer Supabase projects don't grant table access by default | Re-run the schema SQL (it includes the `grant` lines). n8n must use the **service_role** key |
 | `Could not find the function public.start_run(p)` (PGRST202) | The API's schema cache is older than the functions | Run `notify pgrst, 'reload schema';` in the SQL Editor, then retry |
+| Login page says sign-in isn't set up | `SESSION_SECRET` (32+ characters) or `DASHBOARD_ACCOUNTS` is missing | Add both to `.env.local` (and Vercel), then restart |
+| "That username and password don't match" for a new account | The entry wasn't picked up | Check it is comma separated with no spaces inside, and restart `npm run dev` |
 | `401` / wrong secret from the webhook | `x-report-secret` differs between n8n and `.env.local` | Use the same value in both; restart the dashboard after editing `.env.local` |
 | Webhook `404` | Test URL used without *Listen for test event*, or production URL with the workflow inactive | Click *Listen for test event*, or activate the workflow and use `/webhook/` |
 | Dashboard shows Internal Server Error after a build | `next build` and `next dev` shared `.next` | `rm -rf .next && npm run dev` |
@@ -61,6 +80,7 @@ node tests/test_harness.js                            # 73 checks on the real Sa
 npm i @electric-sql/pglite && node tests/sql_test.mjs     # 20 checks: schema + RPCs on real Postgres
 node tests/make_demo.js /tmp/demo.json && (cd ops-dashboard && DEMO_RUNS_FILE=/tmp/demo.json npm run dev)   # preview the dashboard without Supabase
 (cd ops-dashboard && npx tsc --noEmit)                # type-check the dashboard
+node tests/access_test.mjs                            # 40 role and sign-in checks against a real dashboard server (demo data)
 ```
 The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS_FILE` in production. Stop any running `npm run dev` before previewing on the same port.
 
@@ -127,6 +147,7 @@ The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS
 | | Instructions hidden in data labels | Labels cleaned and capped at 60 chars; the prompt marks them as untrusted |
 | Cost | Repeat run, runaway spend, button spam | Insight cache ($0), daily budget, rate limit, run dedupe |
 | Security | Public webhook, keys | Header secret used only server-side; service_role only in n8n; anon read-only; RLS on settings |
+| | Who sees what | Personal accounts with roles (admin, leadership, sales, delivery, people), checked in middleware and again on every data read; People records only for People Ops and admins |
 | Reliability | Crash mid-run, retry after timeout | Error workflow + 10-min expiry; `finish_run` is idempotent and transactional |
 
 ## Useful SQL
