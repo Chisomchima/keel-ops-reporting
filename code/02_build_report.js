@@ -72,6 +72,7 @@ const MAX_CLEAN_ROWS  = 5000;        // per source, stored in Supabase
 const MAX_TOKENS      = 16000;       // room for adaptive thinking + the tool call; billing is on actual use
 const EFFORT          = 'medium';    // summarising pre-computed KPIs: medium is enough, keeps latency/cost down
 const FALLBACK_MODEL  = { 'claude-sonnet-5-5': 'claude-haiku-5-5', 'claude-haiku-5-5': 'claude-sonnet-5-5' };
+const MIN_GROUP       = 3;           // department exits below this are hidden, so one person's exit can't be picked out
 const EARLY_OPEN_GAP  = 0.10;        // open share this much above the comparison period = results still early
 // ---------------------------------------------------------------------
 
@@ -511,9 +512,11 @@ function calc(s, e, log) {
   const depts = [...new Set(people.map(p => p.dept))].sort();
   const by_department = depts.map(d => {
     const startHc = activeAtStart.filter(p => p.dept === d).length, ex = exits.filter(p => p.dept === d).length;
+    const hidden = ex > 0 && ex < MIN_GROUP;
     return { department: d, active_headcount: activeAtEnd.filter(p => p.dept === d).length, headcount_at_start: startHc,
       applications: applications.filter(p => p.dept === d).length, new_hires: hires.filter(p => p.dept === d).length,
-      exits: ex, attrition_rate: startHc ? round(ex / startHc, 4) : null };
+      exits: hidden ? null : ex, attrition_rate: hidden || !startHc ? null : round(ex / startHc, 4),
+      ...(hidden ? { exits_hidden: true } : {}) };
   });
   for (const d of by_department) {
     if (!d.applications && !d.new_hires && !d.exits && !offers.some(p => p.dept === d.department))
@@ -644,6 +647,7 @@ Rules:
 - When comparing periods, say whether a metric improved, declined, or stayed roughly stable (changes under ~5% relative are stable). If comparison_metrics is null, do not claim any trend versus a previous period.
 - Call out small samples (e.g. fewer than 5 closed deals, completed projects or exits, months marked partial) as low-confidence instead of trends. For a rate built on fewer than 5 events, give the count with it, e.g. "1 of 18 people (5.6%)".
 - If metrics.sales.early_results is true, many of this period's deals have not closed yet. Describe win rate and revenue as early, not as a decline, and don't make them a risk on that basis alone.
+- A department with exits_hidden had 1 or 2 exits; the number is hidden to protect privacy. Never guess it, and never describe or try to identify the people who left. Don't guess why anyone left: the data has no reasons.
 - null means not calculable; explain using the warnings if possible. A whole department set to null means its source was unavailable.
 - If a source is not "ok" in source_health, say that department's figures are incomplete or missing, and don't analyse its trends.
 - Only list risks and actions the data supports. If nothing meaningful, return an empty list and say so in the summary.

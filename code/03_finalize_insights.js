@@ -105,8 +105,8 @@ function ruleBased(reason) {
   if (pe) {
     if (pe.attrition_rate != null && pe.attrition_rate > 0.1)
       risks.push({ title: 'High attrition', department: 'People Ops', severity: 'high', evidence: `Attrition ${pct(pe.attrition_rate)} (${pe.exits} exits)` });
-    const topExit = [...(pe.headcount_by_department || [])].sort((a, c) => c.exits - a.exits)[0];
-    if (topExit && pe.exits >= 2 && topExit.exits / pe.exits >= 0.5)
+    const topExit = [...(pe.headcount_by_department || [])].sort((a, c) => (c.exits ?? 0) - (a.exits ?? 0))[0];
+    if (topExit && topExit.exits != null && pe.exits >= 2 && topExit.exits / pe.exits >= 0.5)
       risks.push({ title: `Exits concentrated in ${topExit.department}`, department: 'People Ops', severity: 'medium', evidence: `${topExit.exits} of ${pe.exits} exits` });
     if (pe.exits > pe.new_hires)
       risks.push({ title: 'Headcount shrinking', department: 'People Ops', severity: 'low', evidence: `${pe.exits} exits vs ${pe.new_hires} new hires` });
