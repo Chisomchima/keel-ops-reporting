@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { canSeeRecords, deptOfSource } from '@/lib/access';
+import { getSession } from '@/lib/auth';
 import { getCleanTable, isCleanSource } from '@/lib/supabase';
 
 // CSV download of one run's cleaned records, for checking the report against the source.
@@ -6,6 +8,9 @@ export async function GET(req: Request) {
   const u = new URL(req.url);
   const run = u.searchParams.get('run'), source = u.searchParams.get('source');
   if (!run || !/^[0-9a-f-]{36}$/i.test(run) || !isCleanSource(source)) return NextResponse.json({ error: 'Need ?run=<uuid>&source=sales|projects|people' }, { status: 400 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Sign in required' }, { status: 401 });
+  if (!canSeeRecords(session.role, deptOfSource(source))) return NextResponse.json({ error: 'Your role can\'t export these records' }, { status: 403 });
   try {
     const rows = await getCleanTable(run, source);
     const cols = rows.length ? Object.keys(rows[0]).filter(c => c !== 'id' && c !== 'run_id') : [];
