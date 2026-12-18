@@ -1,13 +1,14 @@
 import { change } from '@/lib/format';
 import { DEPT_META, KPIS, valueOf, type Dept } from '@/lib/kpis';
-import type { DqIssue, ReportRun } from '@/lib/types';
+import { isOpen, type DqIssue, type ReportRun } from '@/lib/types';
 import { viewHref } from '@/lib/views';
 import { Prose, SEVERITY_TONE, SOURCE_TONE, StatusDot } from './ui';
 
 const SOURCE_LABEL: Record<string, string> = {
-  claude: 'Written by Claude', claude_fallback_model: 'Written by the fallback model', cache: 'Reused analysis (identical data, no new cost)', rule_based: 'Rule-based summary (AI unavailable)',
+  claude: 'Written by AI (Claude)', claude_fallback_model: 'Written by the backup AI model', cache: 'Reused from an earlier report with the same numbers', rule_based: 'Written by fixed rules: the AI was not available',
 };
 const SRC_NAMES: Record<string, string> = { sales: 'Sales', projects: 'Delivery', people: 'People' };
+const SRC_STATUS: Record<string, string> = { degraded: 'fewer rows than usual', empty: 'no rows', unavailable: 'could not be read', partial: 'only partly read' };
 
 // Split prose into sentences without breaking on decimals ("60.5%") or abbreviations like "vs."
 function sentences(t: string) {
@@ -18,14 +19,14 @@ function sentences(t: string) {
 function improvements(run: ReportRun) {
   const m = run.metrics, p = run.previous_metrics;
   if (!m || !p) return [];
-  const out: { dept: Dept; label: string; now: string; text: string; dir: string; mag: number }[] = [];
+  const out: { dept: Dept; label: string; now: string; text: string; mag: number }[] = [];
   (['sales', 'delivery', 'people'] as Dept[]).forEach(d => {
     const cur = m[d], prev = p[d];
     if (!cur || !prev) return;
     for (const k of KPIS[d]) {
       if (k.polarity === 'none') continue;
-      const c = change(valueOf(cur, k.key), valueOf(prev, k.key), k.kind === 'rate' ? 'rate' : 'count', k.polarity);
-      if (c && c.tone === 'good' && c.dir !== 'new') out.push({ dept: d, label: k.label, now: k.f(valueOf(cur, k.key)), text: c.text, dir: c.dir, mag: c.magnitude });
+      const c = change(valueOf(cur, k.key), valueOf(prev, k.key), k.kind === 'rate' ? 'rate' : 'count', k.polarity, k.f);
+      if (c && c.tone === 'good' && c.dir !== 'new') out.push({ dept: d, label: k.label, now: k.f(valueOf(cur, k.key)), text: `${c.text} from ${k.f(valueOf(prev, k.key))}`, mag: c.magnitude });
     }
   });
   return out.sort((a, b) => b.mag - a.mag).slice(0, 3);
@@ -43,87 +44,89 @@ export default function ExecutiveSummary({ run, dq }: { run: ReportRun; dq: DqIs
   const wins = improvements(run);
   const sev = (s: string) => risks.filter(r => r.severity === s).length;
   const sources = Object.entries(run.source_health ?? {});
-  const okSources = sources.filter(([, h]) => h.status === 'ok').length;
   const g = run.grounding;
   const totalIssues = run.dq_summary?.total_issues ?? dq.length;
 
-  return (
-    <section className="exec panel" aria-labelledby="h-exec">
-      <div className="exec-main">
-        <div className="eyebrow">Executive summary
-          {run.insights_source && <span className={`ai-src ${run.insights_source}`}>{SOURCE_LABEL[run.insights_source] ?? run.insights_source}</span>}
-        </div>
-        <h2 id="h-exec" className="sr-only">Executive summary</h2>
-        {lead ? <Prose className="exec-lead" text={lead} /> : <p className="exec-lead mut">No summary was produced for this run.</p>}
-        {rest.length > 0 && <Prose className="exec-body" text={rest.join(' ')} />}
-        {g && g.numbers_checked > 0 && (
-          <p className={`grounding ${g.unverified.length ? 'warn' : ''}`}>
-            {g.unverified.length
-              ? <>Check before quoting: {g.unverified.join(', ')} could not be matched to the calculated metrics.</>
-              : <>{g.numbers_checked === 1 ? 'The one figure' : `All ${g.numbers_checked} figures`} quoted above match the calculated metrics.</>}
-          </p>
-        )}
+  const review = (run.dq_summary?.needs_review ?? []).filter(isOpen);
+  const badSources = sources.filter(([, h]) => h.status !== 'ok');
+
+  return (<>
+    <section className="panel exec" aria-labelledby="h-exec">
+      <div className="exec-top">
+        <h2 id="h-exec">In short</h2>
+        {run.insights_source && <span className={`ai-src ${run.insights_source}`}>{SOURCE_LABEL[run.insights_source] ?? run.insights_source}</span>}
       </div>
+      {lead ? <Prose className="exec-lead" text={lead} /> : <p className="exec-lead mut">No summary was written for this report.</p>}
+      {rest.length > 0 && <Prose className="exec-body" text={rest.join(' ')} />}
+      {g && g.numbers_checked > 0 && (
+        <p className={`grounding ${g.unverified.length ? 'warn' : ''}`}>
+          {g.unverified.length
+            ? <>Check before quoting: we could not find {g.unverified.join(', ')} in the worked-out numbers.</>
+            : <>{g.numbers_checked === 1 ? 'The one number' : `All ${g.numbers_checked} numbers`} in this summary match the worked-out figures.</>}
+        </p>
+      )}
+      <ul className="signals" aria-label="At a glance">
+        <li>
+          <span className="sig-k">Things to watch</span>
+          {risks.length === 0 ? <StatusDot tone="good">None</StatusDot> : (<span className="sig-v">
+            {sev('high') > 0 && <StatusDot tone="crit">{sev('high')} high</StatusDot>}
+            {sev('medium') > 0 && <StatusDot tone="warn">{sev('medium')} medium</StatusDot>}
+            {sev('low') > 0 && <StatusDot tone="neutral">{sev('low')} low</StatusDot>}
+          </span>)}
+        </li>
+        <li>
+          <span className="sig-k">Data sources</span>
+          {sources.length === 0 ? <span className="mut">Not recorded</span>
+            : badSources.length === 0 ? <StatusDot tone="good">All {sources.length} read</StatusDot>
+            : <span className="sig-v">{badSources.map(([k, h]) => <StatusDot key={k} tone={SOURCE_TONE[h.status] ?? 'warn'}>{SRC_NAMES[k] ?? k}: {(SRC_STATUS[h.status] ?? h.status)}</StatusDot>)}</span>}
+        </li>
+        <li>
+          <span className="sig-k">Data checks</span>
+          {totalIssues === 0 ? <StatusDot tone="good">No problems</StatusDot>
+            : <a href={viewHref(run.id, 'quality')}><StatusDot tone={dq.some(i => i.severity === 'error') ? 'crit' : 'warn'}>{totalIssues} {totalIssues === 1 ? 'problem' : 'problems'} found</StatusDot></a>}
+        </li>
+      </ul>
+    </section>
 
-      <aside className="exec-signals" aria-label="Operational signals">
-        <div className="eyebrow">Operational signals</div>
-        <ul>
-          <li>
-            <span className="sig-k">Risks flagged</span>
-            <span className="sig-v">
-              {risks.length === 0 ? <StatusDot tone="good">None</StatusDot> : (<>
-                {sev('high') > 0 && <StatusDot tone="crit">{sev('high')} high</StatusDot>}
-                {sev('medium') > 0 && <StatusDot tone="warn">{sev('medium')} medium</StatusDot>}
-                {sev('low') > 0 && <StatusDot tone="neutral">{sev('low')} low</StatusDot>}
-              </>)}
-            </span>
-          </li>
-          <li>
-            <span className="sig-k">Data sources</span>
-            <span className="sig-v">
-              {sources.length === 0 ? <span className="mut">Not recorded</span>
-                : okSources === sources.length ? <StatusDot tone="good">All {sources.length} healthy</StatusDot>
-                : sources.filter(([, h]) => h.status !== 'ok').map(([k, h]) => <StatusDot key={k} tone={SOURCE_TONE[h.status] ?? 'warn'}>{SRC_NAMES[k] ?? k} {h.status}</StatusDot>)}
-            </span>
-          </li>
-          <li>
-            <span className="sig-k">Data quality</span>
-            <span className="sig-v">{totalIssues === 0 ? <StatusDot tone="good">No issues</StatusDot>
-              : <a href={viewHref(run.id, 'quality')}><StatusDot tone={dq.some(i => i.severity === 'error') ? 'crit' : 'warn'}>{totalIssues} {totalIssues === 1 ? 'issue' : 'issues'} logged</StatusDot></a>}</span>
-          </li>
-        </ul>
-      </aside>
+    {review.length > 0 && (
+      <a className="callout" href={viewHref(run.id, 'quality')}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" /><path d="M4 17c.9-3 3.2-4.5 6-4.5s5.1 1.5 6 4.5" /></svg>
+        <span><b>{review.length} {review.length === 1 ? 'thing needs' : 'things need'} a decision from someone at Koya.</b> We didn&rsquo;t guess: {review.slice(0, 2).map(r => r.title.charAt(0).toLowerCase() + r.title.slice(1)).join(', ')}{review.length > 2 ? ' and more' : ''}.</span>
+        <span className="more">Review →</span>
+      </a>
+    )}
 
+    <section className="panel" aria-label="What changed">
       <div className="exec-grid">
         <div className="exec-col">
-          <h3>Improved vs previous period</h3>
+          <h3>What got better</h3>
           {wins.length ? (
             <ul className="mini-list">{wins.map(w => (
-              <li key={w.dept + w.label}><span className="ml-main">{w.label} <b className="tnum">{w.now}</b></span>
-                <span className="ml-sub"><span className="delta good"><span aria-hidden="true">{w.dir === 'up' ? '↑' : '↓'}</span> {w.text}</span> · {DEPT_META[w.dept].title}</span></li>))}
+              <li key={w.dept + w.label}><span className="ml-main">{w.label}: <b className="tnum">{w.now}</b></span>
+                <span className="ml-sub"><span className="chg good"><span>{w.text}</span></span> · {DEPT_META[w.dept].title}</span></li>))}
             </ul>
-          ) : <p className="empty-line">{run.previous_metrics ? 'No metric improved against the previous period.' : 'No comparison period for this report.'}</p>}
-          <p className="fine">Calculated from the metrics, not written by the AI.</p>
+          ) : <p className="empty-line">{run.previous_metrics ? 'Nothing improved compared with before.' : 'There is no earlier period to compare with.'}</p>}
+          <p className="fine">Worked out from the numbers, not written by AI.</p>
         </div>
         <div className="exec-col">
-          <h3>Needs attention</h3>
+          <h3>Things to watch</h3>
           {topRisks.length ? (
             <ul className="mini-list">{topRisks.map((r, i) => (
               <li key={i}><span className="ml-main"><StatusDot tone={SEVERITY_TONE[r.severity]} />{r.title}</span>
                 <span className="ml-sub">{r.department} · {r.severity}</span></li>))}
             </ul>
-          ) : <p className="empty-line">No meaningful risks identified.</p>}
-          {risks.length > topRisks.length && <a className="more" href={viewHref(run.id, 'risks')}>All {risks.length} risks →</a>}
+          ) : <p className="empty-line">Nothing worrying stood out.</p>}
+          {risks.length > topRisks.length && <a className="more" href={viewHref(run.id, 'risks')}>All {risks.length} →</a>}
         </div>
         <div className="exec-col priority">
-          <h3>Top management priority</h3>
+          <h3>Most important next step</h3>
           {priority ? (<>
             <p className="prio-action">{priority.action}</p>
-            <p className="ml-sub">{priority.owner} · {priority.priority === 'now' ? 'Act now' : priority.priority === 'next' ? 'Next' : 'Later'}</p>
-            <a className="more" href={viewHref(run.id, 'risks', 'actions')}>All {actions.length} actions →</a>
-          </>) : <p className="empty-line">No actions recommended this period.</p>}
+            <p className="ml-sub">{priority.owner} · {priority.priority === 'now' ? 'Do now' : priority.priority === 'next' ? 'Do next' : 'Later'}</p>
+            <a className="more" href={viewHref(run.id, 'risks', 'actions')}>All {actions.length} suggested actions →</a>
+          </>) : <p className="empty-line">No actions suggested this time.</p>}
         </div>
       </div>
     </section>
-  );
+  </>);
 }
