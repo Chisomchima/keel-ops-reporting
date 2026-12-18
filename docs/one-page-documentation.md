@@ -1,32 +1,54 @@
-# Keel, the AI Operations Reporting System: one-page documentation
+# Keel: one-page documentation
 
-**What it does.** It brings together Sales (Google Sheets), Project Delivery (Airtable) and People Ops (REST API) for a chosen reporting period. It cleans the records, calculates the Week 2 KPIs, has Claude analyse the *metrics* (never raw rows), stores everything in Supabase, and shows it on a dashboard. Periods are anchored to **30 June 2026**: Last 30 days, Last 90 days, Year to date, or a custom range.
+Keel is the operations report I built for Koya Talent. It pulls Sales (Google Sheets), Project Delivery (Airtable) and People Ops (the API) into one report for any period you pick. n8n cleans the data and works out the numbers, Claude explains what they mean, Supabase stores everything, and the dashboard shows it. Every period counts back from 30 June 2026, because that's where the data ends.
 
-**How a run works**
-1. **Trigger.** Clicking *Run report* on the dashboard calls a Next.js server route. It sends the period to an n8n webhook protected by a secret header. This is the workflow's only trigger, so every run follows the same path and is tracked by the dashboard. Direct POSTs with the secret also work, and are recorded as `api`. n8n validates the request and calls `start_run` in Supabase. That call blocks duplicates, enforces the rate limit and daily AI budget, and creates a `running` row. The dashboard gets a 202 straight away and refreshes until the run finishes.
-2. **Collect.** The Sheets, Airtable and HTTP nodes each retry 3 times and never stop the run. A failed source makes its department show "unavailable" and marks the run `partial`.
-3. **Clean and calculate** (Code node *Build Report*). Columns are found by alias. Dates in any common format and money values are parsed and validated, IDs deduplicated, and statuses normalised. Records are filtered to the period first, then every KPI is calculated for the period, a comparison period and each month. Marketing spend is detected as a monthly budget and prorated by days.
-4. **Data quality.** Every problem (blank/invalid/future date, missing status/amount/source, duplicate, status-date mismatch, skipped from a calculation, department with no records) is logged with the record, the field and the action taken. Flags are also attached to each cleaned record.
-5. **Analyse.** About 2,900 tokens of KPIs and DQ summary go to Claude Sonnet 5.5, which returns a strict structured tool call. If an identical input was analysed before, the cached result is reused at no cost. Fallbacks: Haiku 5.5, then rule-based insights. A grounding check lists any number Claude quotes that isn't in the metrics.
-6. **Store and show.** `finish_run` writes metrics, trend, insights, DQ issues and the cleaned records (`clean_sales/projects/people`) in one transaction that is safe to retry. The **Keel** dashboard shows one view at a time from a sidebar, and each view is split into tabs so a page answers one question: *Overview* (Summary, Key numbers); *Sales*, *Delivery* and *People*, each with Overview (key numbers), Analysis, Month by month (bar charts), Records (filterable cleaned rows with CSV export) and Data checks tabs; *Risks & actions*; and *Data quality* (Needs your decision, every problem found). Every number has an **i** button explaining how it is worked out. Anything the pipeline could not decide for certain (currency, unclear dates, the spend layout) is listed for a person to confirm instead of being guessed. People answer on the dashboard (admins anything, department leads their own department's), the next report uses the answer and says who gave it, and n8n emails the open questions whenever the list changes.
+## How to review it
 
-**KPI definitions (from the KPI guide).** Win rate = won ÷ (won + lost). Pipeline = open deals (Qualified + Proposal Sent). Cost per lead = spend ÷ leads. Active projects = In Progress or Blocked and not completed. On-time rate = completed on/before due ÷ completed *with* a due date. Average delay is measured over late projects only. Over budget is counted over completed projects. Headcount = employed at period end. Attrition = exits ÷ headcount at period start. Time to hire = application → start, for hires in the period.
+| What | Where |
+|---|---|
+| Dashboard | https://keel-ops-reporting.vercel.app |
+| Logins | I've sent you one login per role on Discord (admin, leadership, sales, delivery, people). Passwords aren't in the repo on purpose |
+| Supabase | I've invited you to the project. The tables to look at are `report_runs`, `clean_sales`, `clean_projects`, `clean_people`, `data_quality_issues` and `review_answers` |
+| n8n workflows | `week2-ops-reporting-v2.n8n.json` and `week2-error-handler.n8n.json` in the repo |
+| Code | https://github.com/Chisomchima/keel-ops-reporting |
+| Testing evidence | `docs/testing-evidence.md` |
+| Video | https://www.loom.com/share/1620cb4553234c3f847690ade1d59cdd |
 
-**Reliability and security.** Webhook secret is used only server-side. Supabase writes go only through `security definer` RPCs callable with the service role. The dashboard uses the anon key and can only read. RLS hides settings. Labels sent to Claude are trimmed to 60 characters and marked as untrusted. An error workflow marks failed runs and emails a styled alert (Gmail) naming the failed node, stage, error and where to look first, and runs stuck as `running` for 10 minutes expire. Every run records model, prompt and code version, tokens, cost and latency. The dashboard never fills gaps with invented values: missing figures show `n/a`.
+A quick tour: sign in as admin, pick Last 30 days and click Run report. It takes about 20 seconds. Then switch to Year to date and watch the numbers change. Open Sales, then Records to see the cleaned rows, and Data quality to see what the report wasn't sure about. Sign in as sales to see how much less that role can see.
 
-**Tested.** 100 offline checks on the real Sales and People data, 32 database checks on Postgres, and 51 sign-in, role and answer checks against a running dashboard. See `docs/testing-evidence.md`.
+## How a run works
 
-**Known limits**
-- Project status history isn't kept, so "active in a past period" uses the current status.
-- Spend is prorated by day within each month.
-- Project Delivery was tested offline on synthetic records (the Airtable view can't be downloaded automatically).
-- The grounding check flags numbers to verify; it doesn't prove an error.
-- Cleaned records are kept for the latest 50 runs; metrics and insights are kept forever.
+1. **Start.** Run report on the dashboard calls n8n through a webhook protected by a secret. Before doing anything, n8n checks the period is valid, that the same report isn't already running, that we're under 30 runs an hour, and how much of the $1 daily AI budget is left.
+2. **Collect.** It reads all three sources. Each gets three tries. If one still fails, that department shows "unavailable" and the report is marked partial. It never shows zeros, because "0 late projects" looks like good news.
+3. **Clean and calculate.** It reads dates in any common format, reads money values, removes duplicates and tidies up statuses, then works out every number for the period, the period before it and each month. The sheet repeats the monthly marketing budget on every row, so spend is counted once a month.
+4. **Don't guess.** Every problem is logged with the record, the field and what was done about it. Anything the report can't be sure of, like the currency, a date such as 03/04/2026, or what the spend column really means, goes under **Needs your decision**. An admin answers on the dashboard, the next report uses that answer, and n8n emails the open questions whenever the list changes.
+5. **Explain.** Claude Sonnet gets a short summary of the numbers (about 6,000 tokens), never the raw rows. If the same report was explained before, the saved answer is reused for free. If Sonnet fails it tries Haiku, and if that fails too, a simpler summary is written by fixed rules. Any number Claude quotes that isn't in the data is listed on the dashboard.
+6. **Save and show.** Everything is saved in one go: numbers, insights, data problems and the cleaned rows. Running it again doesn't duplicate anything. The dashboard has a page per department, each with an overview, the analysis, month by month bar charts, the records (with CSV download) and the data checks. Every number has an **i** button that explains how it was worked out.
 
-**Who sees what.** Everyone signs in with a personal account. Admins see everything and are the only ones who can run a report. Leadership sees the whole report but not individual People records. Sales, Delivery and People leads see only their own department, including its records. The rules are checked on the server for every page and download, not just hidden in the menu.
+A live run reads 148 Sales, 74 Airtable and 92 People rows, takes 20 to 25 seconds and costs about $0.03.
 
-**Business rules.** Win rate is marked early when more deals than usual are still open. Attrition is shown with its count. Department exits under 3 are hidden for privacy, and Claude never guesses why people left. Claude only calls a figure good or bad against a target, the previous period or the trend.
+## How the numbers are worked out
 
-**Writing style.** Prompt v2.2 and later ask Claude for short, plain sentences with no em or en dashes; the dashboard also removes any that slip through.
+- Win rate: won deals out of won and lost deals.
+- Pipeline: open deals (Qualified or Proposal Sent).
+- Cost per lead: marketing spend divided by leads.
+- Active projects: In Progress or Blocked.
+- On time: projects finished by their due date, out of finished projects that had a due date.
+- Average delay: only counted over late projects.
+- Headcount: people employed at the end of the period.
+- Attrition: people who left, out of headcount at the start of the period.
+- Time to hire: application to start date, for people who started in the period.
 
-**Run it.** Run `01_supabase_schema.sql` in the Supabase SQL Editor (it includes the grants and a schema-cache reload). Then `python3 tools/build_workflow.py --supabase-ref <ref> --out my.n8n.json`, import it and the error workflow, add credentials, pick the Airtable table, and activate. Finally `cd ops-dashboard && npm i && npm run dev`.
+## Safety
+
+- Everyone has their own login. Sales only sees Sales, and the same goes for Delivery and People. Leadership sees everything except individual People records. Only admins can run a report, because that's the part that costs money.
+- The webhook secret and the Supabase service key only live in n8n and the server, never in the browser. The dashboard can only read.
+- If a run crashes, a separate error workflow marks it failed and emails me which step broke and where to look. A run stuck for 10 minutes is marked failed too.
+- A department with only 1 or 2 leavers shows "Under 3", so nobody can work out who left.
+
+## Known limits
+
+- Roles are enforced in the app. The database itself would let the dashboard's read-only key read every table, so locking that down is next.
+- Projects don't keep a status history, so a past period uses each project's current status.
+- The check on Claude's numbers flags things to look at. It doesn't prove a mistake.
+- Cleaned rows are kept for the last 50 runs. Numbers and insights are kept for good.
