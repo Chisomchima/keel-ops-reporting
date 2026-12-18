@@ -172,6 +172,118 @@ check('periods', 'Range outside the data rejected', ooRange.vr.valid === false);
   check('business', 'Prompt tells Claude not to guess exit reasons or identify people', /never describe or try to identify the people who left/.test(sys));
 }
 
+// ---------- 5c. No guessing: unclear values go to a person ----------
+{
+  const { realSales } = require('./pipeline');
+  const ytd = periods.ytd, dq = ytd.p.dq_summary;
+  const topics = dq.needs_review.map(r => r.topic);
+  check('review', 'Currency not set → no currency assumed, listed for review', dq.currency === null && topics.includes('currency'));
+  check('review', 'Prompt forbids currency signs while the currency is unconfirmed', /never write a currency sign/.test(ytd.br.claude_request.system)
+    && JSON.parse(ytd.br.claude_request.messages[0].content.split('\n\n')[1]).currency === null);
+  check('review', 'Auto-detected spend layout is listed for a person to confirm', topics.includes('spend_mode'));
+  // 03/04/2026 could be 3 April or 4 March: it must be left out and listed, never guessed
+  const sales = realSales().map((r, i) => (i === 5 ? { ...r, date: '03/04/2026' } : i === 6 ? { ...r, date: '05/05/2026' } : r));
+  const amb = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items(sales) });
+  const ambIssue = amb.br.dq_issues.find(x => x.issue_type === 'ambiguous_date');
+  check('review', 'Day/month unclear (03/04/2026) → left out and flagged, both readings shown', !!ambIssue && /2026-04-03 or 2026-03-04/.test(ambIssue.action)
+    && amb.p.dq_summary.needs_review.some(r => r.topic === 'ambiguous_date' && r.count === 1));
+  check('review', 'Same day and month (05/05/2026) is not ambiguous', !amb.br.dq_issues.some(x => x.issue_type === 'ambiguous_date' && x.detail === '05/05/2026'));
+  check('review', 'Impossible date (30/02/2026) is rejected, not rolled into March', (() => {
+    const bad = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items(realSales().map((r, i) => (i === 5 ? { ...r, date: '30/02/2026' } : r))) });
+    return bad.br.dq_issues.some(x => x.issue_type === 'invalid_date' && x.detail === '30/02/2026');
+  })());
+  // Two currencies in one column: flagged, never silently added up as one
+  const mixed = runPipeline({ request: req({ period: 'ytd' }), ...realSources(),
+    sales: items(realSales().map((r, i) => (i === 3 ? { ...r, deal_amount: '₦4,500' } : i === 4 ? { ...r, deal_amount: '$3,000' } : r))) });
+  check('review', 'Mixed currencies → listed for review', mixed.p.dq_summary.needs_review.some(r => r.topic === 'mixed_currency'));
+}
+
+// ---------- 5d. Answers from a person (dashboard → review_answers → start_run) ----------
+{
+  const { realSales } = require('./pipeline');
+  const at = '2026-12-18T10:00:00Z';
+  const ans = (department, topic, answer, extra = {}) => ({ department, topic, answer, note: null, fingerprint: null, by: 'ada', at, ...extra });
+  const run = (answers, extra = {}) => runPipeline({ request: req({ period: 'ytd' }), ...realSources(), start: { answers }, ...extra });
+  const base = periods.ytd.p.dq_summary;
+  const item = (dq, key) => dq.needs_review.find(r => r.key === key);
+
+  const cur = run([ans('All departments', 'currency', 'NGN')]);
+  const ci = item(cur.p.dq_summary, 'All departments|currency');
+  check('answers', 'Currency answered → used, marked answered with who answered', cur.p.dq_summary.currency === 'NGN' && ci.status === 'answered' && ci.answer.by === 'ada'
+    && JSON.parse(cur.br.claude_request.messages[0].content.split('\n\n')[1]).currency === 'NGN');
+  check('answers', 'A bad currency answer is ignored, the question stays open', run([ans('All departments', 'currency', 'naira')]).p.dq_summary.currency === null);
+
+  const sales = realSales().map((r, i) => (i === 5 ? { ...r, date: '03/04/2026' } : r));
+  const dmy = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items(sales), start: { answers: [ans('Sales', 'ambiguous_date', 'DMY')] } });
+  check('answers', 'Date order answered for Sales → 03/04/2026 read as 3 April, question answered',
+    !dmy.br.dq_issues.some(x => x.issue_type === 'ambiguous_date') && dmy.br.clean_records.sales[5].lead_date === '2026-04-03'
+    && item(dmy.p.dq_summary, 'Sales|ambiguous_date').status === 'answered');
+  const otherDept = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items(sales), start: { answers: [ans('People Ops', 'ambiguous_date', 'DMY')] } });
+  check('answers', "One source's date answer doesn't change another source", otherDept.br.dq_issues.some(x => x.issue_type === 'ambiguous_date' && x.department === 'Sales'));
+
+  const sp = run([ans('Sales', 'spend_mode', 'monthly_repeated')]);
+  check('answers', 'Spend layout answered → used, no open spend question', sp.p.dq_summary.spend_mode === 'monthly_repeated' && item(sp.p.dq_summary, 'Sales|spend_mode').status === 'answered');
+
+  const mm = item(base, 'Project Delivery|status_date_mismatch');
+  const ok = run([ans('Project Delivery', 'status_date_mismatch', 'accept', { fingerprint: mm.fingerprint, note: 'checked with the team' })]);
+  check('answers', 'Records question accepted for the same records → answered, note kept', item(ok.p.dq_summary, mm.key).status === 'answered' && item(ok.p.dq_summary, mm.key).answer.note === 'checked with the team');
+  const stale = item(run([ans('Project Delivery', 'status_date_mismatch', 'accept', { fingerprint: 'older-records' })]).p.dq_summary, mm.key);
+  check('answers', 'Accepted for different records → opens again and says why', stale.status === 'open' && /changed since/.test(stale.reopened));
+  check('answers', 'Answered decisions are passed to the analysis as settled', JSON.parse(ok.br.claude_request.messages[0].content.split('\n\n')[1]).confirmed_by_a_person.length === 1);
+
+  // Email digest: the same open questions give the same digest whatever the period; answering one changes it
+  const d = k => periods[k].br.review_alert.digest;
+  check('answers', 'Open-questions digest is the same for every period', d('ytd') && d('ytd') === d('last_30') && d('ytd') === d('last_90'));
+  // Confirming NGN reveals amounts marked $ in the (synthetic) Airtable data: a new question, so a new email
+  check('answers', 'Answering changes the open list and the digest; a question it reveals is asked',
+    cur.br.review_alert.digest !== d('ytd') && !cur.br.review_alert.open.some(r => r.title === 'Currency not confirmed')
+    && item(cur.p.dq_summary, 'Project Delivery|other_currency')?.status === 'open');
+  const answerAll = dq => dq.needs_review.map(r => r.status === 'answered' ? ans(r.department, r.topic, r.answer.value, { fingerprint: r.fingerprint })
+    : r.kind === 'records' ? ans(r.department, r.topic, 'accept', { fingerprint: r.fingerprint })
+    : ans(r.department, r.topic, r.topic === 'currency' ? 'NGN' : r.topic === 'spend_mode' ? 'monthly_repeated' : 'DMY'));
+  let all = run(answerAll(base));
+  all = run(answerAll(all.p.dq_summary));          // second round: the question the first round revealed
+  check('answers', 'Everything answered → empty digest, nothing to email', all.br.review_alert.digest === '' && all.p.dq_summary.review_open === 0,
+    all.p.dq_summary.needs_review.filter(r => r.status === 'open').map(r => r.key).join(', '));
+  check('answers', 'Partial run → email check skipped (a missing source hides its questions)',
+    runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: [{ json: { error: { message: 'down' } } }] }).br.review_alert.skip === true && periods.ytd.br.review_alert.skip === false);
+}
+
+// The email the workflow sends (code/05_review_alert.js), run on a real Build Report output
+{
+  const { runNode, load } = require('./pipeline');
+  const br = JSON.parse(JSON.stringify(periods.ytd.br));
+  br.review_alert.open[0].title = 'Odd <b>title</b>';
+  const mail = runNode(load('05_review_alert.js'), { 'Build Report': [{ json: br }] }, {});
+  check('answers', 'Open-questions email lists every open question with what was done for now', br.review_alert.open.every(r => mail.html.includes(r.question.replace(/'/g, '&#39;')))
+    && /4 questions need an answer/.test(mail.subject), mail.subject);
+  check('answers', 'Email escapes text from the data (no HTML injection)', mail.html.includes('Odd &lt;b&gt;title&lt;/b&gt;') && !mail.html.includes('Odd <b>'));
+  const wf = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'week2-ops-reporting-v2.n8n.json'), 'utf8'));
+  const by = Object.fromEntries(wf.nodes.map(n => [n.name, n])), next = n => (wf.connections[n]?.main ?? []).map(o => o.map(t => t.node));
+  check('answers', 'Workflow: Finish Run → check → email; a failed email resets so the next run retries',
+    next('Finish Run')[0][0] === 'Check Review Alert' && next('Send Review Email')[1]?.[0] === 'Reset Review Alert' && next('Build Review Email')[1]?.[0] === 'Reset Review Alert'
+    && by['Check Review Alert'].onError === 'continueRegularOutput');
+  check('answers', 'Workflow: /ops-answer webhook uses Header Auth and replies through a respond node',
+    by['Answer Webhook'].parameters.path === 'ops-answer' && by['Answer Webhook'].parameters.authentication === 'headerAuth' && next('Save Answer')[0][0] === 'Respond: Answer');
+}
+
+// ---------- 5e. Duplicates, per department ----------
+{
+  const { realSales } = require('./pipeline');
+  const s = realSales();
+  check('duplicates', 'Every department gets a duplicates summary, even with none', ['Sales', 'Project Delivery', 'People Ops'].every(k => periods.ytd.p.dq_summary.duplicates[k]?.rows_checked >= 0)
+    && periods.ytd.p.dq_summary.duplicates.Sales.rows_checked === 148 && periods.ytd.p.dq_summary.duplicates.Sales.exact === 0);
+  // A sheet row pasted twice gets a different row_number from Google Sheets: still an exact copy, not a conflict
+  const copy = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items([...s, { ...s[10], row_number: 999 }]) });
+  check('duplicates', 'Sheet row pasted twice → exact copy (the Sheets row number is ignored)', copy.p.dq_summary.duplicates.Sales.exact === 1 && copy.p.dq_summary.duplicates.Sales.conflicting === 0);
+  const diff = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items([...s, { ...s[10], row_number: 999, deal_amount: '1' }]) });
+  check('duplicates', 'Same ID with different details → conflicting, needs a decision', diff.p.dq_summary.duplicates.Sales.conflicting === 1
+    && diff.p.dq_summary.needs_review.some(r => r.key === 'Sales|conflicting_duplicate' && r.status === 'open'));
+  const many = runPipeline({ request: req({ period: 'ytd' }), ...realSources(), sales: items([...s, ...s.slice(0, 12).map((r, i) => ({ ...r, row_number: 900 + i }))]) });
+  check('duplicates', 'Many exact copies (over 5% of rows) → asked whether the source is healthy', many.p.dq_summary.needs_review.some(r => r.key === 'Sales|many_duplicates')
+    && !copy.p.dq_summary.needs_review.some(r => r.topic === 'many_duplicates'));
+}
+
 // ---------- 6. Supabase payload ----------
 {
   const p = periods.ytd.p;
