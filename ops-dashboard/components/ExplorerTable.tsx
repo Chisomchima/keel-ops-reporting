@@ -14,6 +14,7 @@ type Row = Record<string, unknown>;
 
 const PAGE = 25;
 const SEV_RANK: Record<string, number> = { error: 0, high: 0, warning: 1, medium: 1, info: 2, low: 2 };
+const SEV_WORD: Record<string, string> = { error: 'Serious', warning: 'Check', info: 'Note', high: 'High', medium: 'Medium', low: 'Low' };
 const SEV_TONE: Record<string, string> = { error: 'crit', high: 'crit', warning: 'warn', medium: 'warn', info: 'neutral', low: 'neutral' };
 
 function show(v: unknown, kind: ColKind = 'text'): ReactNode {
@@ -22,7 +23,7 @@ function show(v: unknown, kind: ColKind = 'text'): ReactNode {
     case 'money': return fmt.money(Number(v));
     case 'date': return dateLong(String(v));
     case 'list': return (v as string[]).map(x => <span key={x} className="chip">{x.replace(/_/g, ' ')}</span>);
-    case 'severity': return <span className={`sdot ${SEV_TONE[String(v)] ?? 'neutral'}`}><i aria-hidden="true" />{String(v)}</span>;
+    case 'severity': return <span className={`sdot ${SEV_TONE[String(v)] ?? 'neutral'}`}><i aria-hidden="true" />{SEV_WORD[String(v)] ?? String(v)}</span>;
     default: return String(v).replace(/_/g, ' ');
   }
 }
