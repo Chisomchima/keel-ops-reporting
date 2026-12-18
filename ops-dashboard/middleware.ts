@@ -26,4 +26,5 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'] };
+// Illustrations are public decoration (the sign-in page needs one before anyone is signed in)
+export const config = { matcher: ['/((?!_next/static|_next/image|favicon.ico|illustrations/).*)'] };
