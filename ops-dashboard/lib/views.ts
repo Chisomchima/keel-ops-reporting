@@ -7,19 +7,19 @@ export type Tab = { key: string; label: string };
 // Every department page has the same tabs, in the same order, so they read alike.
 export const DEPT_TABS = [
   { key: 'overview', label: 'Overview' },
-  { key: 'insights', label: 'Insights' },
-  { key: 'trends', label: 'Trends' },
+  { key: 'insights', label: 'Analysis' },
+  { key: 'trends', label: 'Month by month' },
   { key: 'records', label: 'Records' },
-  { key: 'quality', label: 'Data quality' },
+  { key: 'quality', label: 'Data checks' },
 ] as const satisfies readonly Tab[];
 
 export const VIEWS = [
-  { key: 'overview', label: 'Overview', group: 'Report', tabs: [{ key: 'summary', label: 'Summary' }, { key: 'scorecard', label: 'Scorecard' }] },
+  { key: 'overview', label: 'Overview', group: 'Report', tabs: [{ key: 'summary', label: 'Summary' }, { key: 'scorecard', label: 'Key numbers' }] },
   { key: 'sales', label: 'Sales', group: 'Departments', tabs: DEPT_TABS },
   { key: 'delivery', label: 'Project Delivery', group: 'Departments', tabs: DEPT_TABS },
   { key: 'people', label: 'People Operations', group: 'Departments', tabs: DEPT_TABS },
-  { key: 'risks', label: 'Risks & actions', group: 'Insights', tabs: [{ key: 'risks', label: 'Risks' }, { key: 'actions', label: 'Actions' }] },
-  { key: 'quality', label: 'Data quality', group: 'Trust', tabs: [{ key: 'summary', label: 'Summary' }, { key: 'log', label: 'Issue log' }] },
+  { key: 'risks', label: 'Risks & actions', group: 'Insights', tabs: [{ key: 'risks', label: 'Things to watch' }, { key: 'actions', label: 'Suggested actions' }] },
+  { key: 'quality', label: 'Data quality', group: 'Trust', tabs: [{ key: 'summary', label: 'Summary' }, { key: 'log', label: 'Every problem found' }] },
 ] as const satisfies readonly { key: string; label: string; group: string; tabs: readonly Tab[] }[];
 
 export type ViewKey = typeof VIEWS[number]['key'];
