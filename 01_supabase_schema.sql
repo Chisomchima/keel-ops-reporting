@@ -3,6 +3,8 @@
 -- Safe to run on a fresh project OR on top of v1 / v2 (idempotent).
 -- v2.1: cleaned records per run (clean_sales / clean_projects / clean_people),
 --       monthly trend, retention setting, latest-run-per-period view.
+-- v2.2: review answers (people answer the report's open questions from the dashboard)
+--       and the open-questions email (sent only when the list changes).
 -- Supabase → SQL Editor → paste → Run.
 -- =====================================================================
 
@@ -164,6 +166,27 @@ create index if not exists clean_sales_run_idx    on public.clean_sales (run_id)
 create index if not exists clean_projects_run_idx on public.clean_projects (run_id);
 create index if not exists clean_people_run_idx   on public.clean_people (run_id);
 
+-- ---------------------------------------------------------------------
+-- 3c. Review answers: a person's answer to one of the report's open questions.
+--     The pipeline never guesses; it asks. An answer here is read by the next
+--     run (start_run returns them) and applied, with who answered and when.
+--     Answers are never deleted: reopening a question withdraws the answer.
+-- ---------------------------------------------------------------------
+create table if not exists public.review_answers (
+  id            uuid primary key default gen_random_uuid(),
+  department    text not null,                 -- 'Sales' | 'Project Delivery' | 'People Ops' | 'All departments'
+  topic         text not null,                 -- e.g. currency, ambiguous_date, spend_mode, conflicting_duplicate
+  answer        text not null,                 -- a setting (NGN, DMY, monthly_repeated) or 'accept'
+  note          text,
+  fingerprint   text,                          -- the exact records an 'accept' covered; new records reopen the question
+  answered_by   text not null,
+  answered_role text,
+  answered_at   timestamptz not null default now(),
+  withdrawn_at  timestamptz,
+  withdrawn_by  text
+);
+create unique index if not exists review_answers_live_idx on public.review_answers (department, topic) where withdrawn_at is null;
+
 -- Latest finished run for each period (the dashboard's period tabs)
 create or replace view public.latest_run_per_period with (security_invoker = true) as
   select distinct on (period_key, period_start, period_end)
@@ -238,7 +261,10 @@ begin
     'ai_block_reason', case when v_spent < v_budget then null
                             else format('Daily AI budget reached ($%s of $%s)', round(v_spent, 4), v_budget) end,
     'spent_today_usd', round(v_spent, 6), 'budget_usd', v_budget,
-    'cache_enabled', v_cache, 'pricing', v_pricing);
+    'cache_enabled', v_cache, 'pricing', v_pricing,
+    'answers', coalesce((select jsonb_agg(jsonb_build_object('department', department, 'topic', topic, 'answer', answer,
+                           'note', note, 'fingerprint', fingerprint, 'by', answered_by, 'at', answered_at) order by answered_at)
+                           from review_answers where withdrawn_at is null), '[]'::jsonb));
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -358,6 +384,100 @@ begin
   return jsonb_build_object('updated', v_count);
 end $$;
 
+-- ---------------------------------------------------------------------
+-- 7b. RPC: save_review_answer: called by n8n's /ops-answer webhook, which the
+--     dashboard calls after checking the person's role. Checks the answer fits
+--     the question, replaces any earlier answer, or withdraws it ('reopen').
+--     Returns { ok, error?, answer? } and never raises, so n8n can reply with a reason.
+-- ---------------------------------------------------------------------
+create or replace function public.save_review_answer(p jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_dept   text := p->>'department';
+  v_topic  text := p->>'topic';
+  v_answer text := p->>'answer';
+  v_by     text := left(nullif(trim(p->>'answered_by'), ''), 80);
+  v_note   text := left(nullif(trim(p->>'note'), ''), 500);
+  v_fp     text := left(nullif(p->>'fingerprint', ''), 64);
+  v_row    review_answers;
+  v_records constant text[] := array['conflicting_duplicate','status_date_mismatch','conflicting_monthly_spend',
+                                     'ambiguous_amount','other_currency','future_date','unrecognised_status',
+                                     'mixed_currency','many_duplicates'];
+begin
+  if v_by is null then return jsonb_build_object('ok', false, 'error', 'Who answered is missing.'); end if;
+  if v_dept not in ('Sales', 'Project Delivery', 'People Ops', 'All departments') then
+    return jsonb_build_object('ok', false, 'error', 'Unknown department.');
+  end if;
+
+  if v_answer = 'reopen' then
+    update review_answers set withdrawn_at = now(), withdrawn_by = v_by
+     where department = v_dept and topic = v_topic and withdrawn_at is null;
+    return jsonb_build_object('ok', true, 'reopened', found);
+  end if;
+
+  if v_topic = 'currency' then
+    if v_dept <> 'All departments' or v_answer !~ '^[A-Z]{3}$' then
+      return jsonb_build_object('ok', false, 'error', 'The currency must be a three-letter code, like NGN or USD.');
+    end if;
+  elsif v_topic = 'ambiguous_date' then
+    if v_answer not in ('DMY', 'MDY') then
+      return jsonb_build_object('ok', false, 'error', 'Choose day first or month first.');
+    end if;
+  elsif v_topic = 'spend_mode' then
+    if v_dept <> 'Sales' or v_answer not in ('monthly_repeated', 'per_record') then
+      return jsonb_build_object('ok', false, 'error', 'Choose monthly budget or cost per lead.');
+    end if;
+  elsif v_topic = any (v_records) then
+    if v_answer <> 'accept' then return jsonb_build_object('ok', false, 'error', 'Unknown answer.'); end if;
+    if v_fp is null then return jsonb_build_object('ok', false, 'error', 'Which records the answer covers is missing.'); end if;
+  else
+    return jsonb_build_object('ok', false, 'error', 'This question can''t be answered here.');
+  end if;
+
+  update review_answers set withdrawn_at = now(), withdrawn_by = v_by
+   where department = v_dept and topic = v_topic and withdrawn_at is null;
+  insert into review_answers (department, topic, answer, note, fingerprint, answered_by, answered_role)
+  values (v_dept, v_topic, v_answer, v_note, case when v_topic = any (v_records) then v_fp end, v_by,
+          left(p->>'answered_role', 40))
+  returning * into v_row;
+  return jsonb_build_object('ok', true, 'answer', to_jsonb(v_row));
+end $$;
+
+-- ---------------------------------------------------------------------
+-- 7c. RPC: claim_review_alert: should this run email the open questions?
+--     Only when the list of open questions differs from the last one emailed,
+--     so the email means "something new needs you", not "the report ran".
+--     Partial or failed runs are skipped: a missing source would hide its questions.
+--     { reset: true } puts the last digest back to empty when the email could not be sent.
+-- ---------------------------------------------------------------------
+create or replace function public.claim_review_alert(p jsonb)
+returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_new text := coalesce(p->>'digest', '');
+  v_old text;
+begin
+  if coalesce((p->>'reset')::boolean, false) then
+    update app_settings set value = to_jsonb(''::text), updated_at = now()
+     where key = 'review_alert_digest' and value #>> '{}' = v_new;
+    return jsonb_build_object('send', false, 'reason', 'reset');
+  end if;
+  if coalesce((p->>'skip')::boolean, false) then
+    return jsonb_build_object('send', false, 'reason', 'skipped: not every source was read');
+  end if;
+
+  insert into app_settings (key, value, note)
+  values ('review_alert_digest', to_jsonb(''::text), 'Open questions last emailed (set by the workflow).')
+  on conflict (key) do nothing;
+  select value #>> '{}' into v_old from app_settings where key = 'review_alert_digest' for update;
+  if v_old = v_new then
+    return jsonb_build_object('send', false, 'reason', 'unchanged since the last email');
+  end if;
+  update app_settings set value = to_jsonb(v_new), updated_at = now() where key = 'review_alert_digest';
+  return jsonb_build_object('send', v_new <> '', 'reason', case when v_new = '' then 'nothing open' else 'changed' end);
+end $$;
+
 -- Retire v1 writer
 drop function if exists public.save_report(jsonb);
 
@@ -366,10 +486,12 @@ drop function if exists public.save_report(jsonb);
 --    RPCs: service_role only (n8n). Dashboard (anon): read-only, no settings/pricing.
 -- ---------------------------------------------------------------------
 revoke execute on function public.start_run(jsonb), public.find_cached_insights(jsonb),
-                           public.finish_run(jsonb), public.fail_run(jsonb)
+                           public.finish_run(jsonb), public.fail_run(jsonb),
+                           public.save_review_answer(jsonb), public.claim_review_alert(jsonb)
   from public, anon, authenticated;
 grant execute on function public.start_run(jsonb), public.find_cached_insights(jsonb),
-                          public.finish_run(jsonb), public.fail_run(jsonb)
+                          public.finish_run(jsonb), public.fail_run(jsonb),
+                          public.save_review_answer(jsonb), public.claim_review_alert(jsonb)
   to service_role;
 
 alter table public.report_runs         enable row level security;
@@ -379,6 +501,7 @@ alter table public.model_pricing       enable row level security;   -- no polici
 alter table public.clean_sales         enable row level security;
 alter table public.clean_projects      enable row level security;
 alter table public.clean_people        enable row level security;
+alter table public.review_answers      enable row level security;
 
 drop policy if exists "dashboard read runs" on public.report_runs;
 create policy "dashboard read runs" on public.report_runs for select to anon using (true);
@@ -390,6 +513,8 @@ drop policy if exists "dashboard read clean projects" on public.clean_projects;
 create policy "dashboard read clean projects" on public.clean_projects for select to anon using (true);
 drop policy if exists "dashboard read clean people" on public.clean_people;
 create policy "dashboard read clean people" on public.clean_people for select to anon using (true);
+drop policy if exists "dashboard read answers" on public.review_answers;
+create policy "dashboard read answers" on public.review_answers for select to anon using (true);
 grant select on public.latest_run_per_period to anon;
 
 -- Table-level grants. Newer Supabase projects no longer grant these automatically on new
@@ -397,7 +522,7 @@ grant select on public.latest_run_per_period to anon;
 -- anon: read-only on the report tables only (settings/pricing stay hidden). service_role: full access.
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.report_runs, public.data_quality_issues,
-                public.clean_sales, public.clean_projects, public.clean_people to anon;
+                public.clean_sales, public.clean_projects, public.clean_people, public.review_answers to anon;
 revoke all on public.app_settings, public.model_pricing from anon, authenticated;
 grant all on all tables in schema public to service_role;
 grant usage, select on all sequences in schema public to service_role;
