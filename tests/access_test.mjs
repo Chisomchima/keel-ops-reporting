@@ -92,6 +92,25 @@ try {
   check('sales: People record ids never reach the page', !(await page('&view=sales&tab=quality', c.sales)).html.includes('EMP-'));
   check('people: People records visible', (await page('&view=people&tab=records', c.people)).html.includes('EMP-'));
 
+  // Answering the report's questions (demo mode saves to a file next to the demo runs)
+  const answer = (cookie, body) => get('/api/review', cookie, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }).then(r => r.status);
+  const spend = { department: 'Sales', topic: 'spend_mode', answer: 'monthly_repeated' };
+  check('Signed out: answer API returns 401', await answer(null, spend) === 401);
+  check('leadership: cannot answer (read only)', await answer(c.leadership, spend) === 403);
+  check('sales lead: can answer a Sales question', await answer(c.sales, spend) === 200);
+  check('sales lead: cannot answer the company-wide currency question', await answer(c.sales, { department: 'All departments', topic: 'currency', answer: 'NGN' }) === 403);
+  check('delivery lead: cannot answer a Sales question', await answer(c.delivery, spend) === 403);
+  check('admin: can answer the currency; a bad code is refused', await answer(c.admin, { department: 'All departments', topic: 'currency', answer: 'NGN' }) === 200
+    && await answer(c.admin, { department: 'All departments', topic: 'currency', answer: 'naira' }) === 400);
+  check('Unknown question refused', await answer(c.admin, { department: 'Sales', topic: 'drop_table', answer: 'x' }) === 400);
+  const saved = JSON.parse(fs.readFileSync(demo + '.answers.json', 'utf8'));
+  check('Saved answers record who answered', saved.some(a => a.topic === 'spend_mode' && a.answered_by === 't-sales') && saved.some(a => a.topic === 'currency' && a.answered_by === 't-admin'));
+  const q = (await page('&view=quality', c.admin)).html;
+  check('admin: data quality shows the saved answer and answer forms', q.includes('The next report will use it') && q.includes('Answer this'));
+  const lq = (await page('&view=quality', c.leadership)).html;
+  check('leadership: sees the questions but no answer forms', lq.includes('Needs your decision') && !lq.includes('Answer this'));
+  check('Every department shows a duplicates check', (await Promise.all(['sales', 'delivery', 'people'].map(d => page(`&view=${d}&tab=quality`, c.admin)))).every(p => p.html.includes('Duplicates')));
+
   // Tampering and sign out
   const forged = c.sales.replace(/\.[^.]+$/, '.AAAA');
   check('Tampered cookie is rejected', (await get('/', forged)).status === 307);
