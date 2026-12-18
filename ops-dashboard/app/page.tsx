@@ -15,7 +15,7 @@ import { redirect } from 'next/navigation';
 import { canSeeRecords, canView, homeView, seesWholeReport, visibleIssues } from '@/lib/access';
 import { getSession } from '@/lib/auth';
 import type { Role } from '@/lib/roles';
-import { getCleanSource, getRun, latestPerPeriod, listRuns } from '@/lib/supabase';
+import { getCleanSource, getRun, latestPerPeriod, listAnswers, listRuns } from '@/lib/supabase';
 import type { DqIssue, LatestPerPeriod, ReportRun, RunOption } from '@/lib/types';
 import { parseTab, parseView, viewHref, type DeptTab, type ViewKey } from '@/lib/views';
 
@@ -43,9 +43,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
   catch (e) {
     return (
       <Shell runs={[]} latest={[]}>
-        <EmptyState tone="crit" title="Could not load reports">
-          <p className="mut">{(e as Error).message}</p>
-          <p className="mut small">Check the Supabase settings in <code>.env.local</code> and that the schema SQL has been run.</p>
+        <EmptyState tone="crit" title="We couldn't load the reports">
+          <p>The dashboard could not reach the database where reports are saved.</p>
+          <p className="mut small">For an admin: check the Supabase settings in <code>.env.local</code> and that the schema SQL has been run. The error was: {(e as Error).message}</p>
         </EmptyState>
       </Shell>
     );
@@ -54,15 +54,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
   const id = runOk ?? runs[0]?.id;
   if (!id) return (
     <Shell runs={runs} latest={latest}>
-      <EmptyState title="No reports yet">
-        <p className="mut">{role === 'admin' ? <>Choose a period and a model above, then select <b>Run report</b>. The first report takes about a minute.</> : 'An admin needs to run the first report. It will show here once it has finished.'}</p>
+      <EmptyState title="No reports yet" illo="charts">
+        <p className="mut">{role === 'admin' ? <>Select <b>Run report</b> at the top to make the first one. It takes about a minute.</> : 'An admin needs to run the first report. It will show here once it is ready.'}</p>
       </EmptyState>
     </Shell>
   );
 
   let data: Awaited<ReturnType<typeof getRun>>;
   try { data = await getRun(id); }
-  catch { return <Shell runs={runs} latest={latest}><EmptyState tone="crit" title="Report not found"><p className="mut">It may have been deleted. Pick another report from History.</p></EmptyState></Shell>; }
+  catch { return <Shell runs={runs} latest={latest}><EmptyState tone="crit" illo="not-found" title="We couldn't find that report"><p className="mut">It may have been deleted, or the link is wrong. Open your name at the top right to pick another one from the report history.</p></EmptyState></Shell>; }
   const run = data.run, dq = visibleIssues(role, data.dq);
 
   if (run.status === 'running') return (
@@ -74,9 +74,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ r
   if (run.status === 'failed' && !run.metrics) return (
     <Shell runs={runs} latest={latest} run={run} view={view} tab={tab}>
       <ReadyToast runId={run.id} status={run.status} />
-      <EmptyState tone="crit" title="This report failed">
-        <p>{run.status_detail ?? 'Unknown error'}</p>
-        <p className="mut small">Run it again. If it keeps failing, check the n8n execution log (an alert email is sent for production runs).</p>
+      <EmptyState tone="crit" title="This report could not be made">
+        <p>{run.status_detail ?? 'Something went wrong while making it.'}</p>
+        <p className="mut small">Run it again. If it keeps failing, an admin should check the n8n execution log.</p>
       </EmptyState>
     </Shell>
   );
@@ -100,7 +100,8 @@ async function View({ view, tab, run, dq, role }: { view: ViewKey; tab: string; 
   if (isDept(view)) {
     const allowed = canSeeRecords(role, view);
     const records = tab === 'records' && allowed ? await getCleanSource(run.id, DEPT_META[view].sourceKey).catch(() => []) : undefined;
-    return <DeptPage dept={view} tab={tab as DeptTab} run={run} dq={dq} records={records} canSeeRecords={allowed} wholeReport={seesWholeReport(role)} />;
+    const answers = tab === 'quality' ? await listAnswers() : undefined;
+    return <DeptPage dept={view} tab={tab as DeptTab} run={run} dq={dq} records={records} canSeeRecords={allowed} wholeReport={seesWholeReport(role)} role={role} answers={answers} />;
   }
   switch (view) {
     case 'risks':
@@ -109,15 +110,15 @@ async function View({ view, tab, run, dq, role }: { view: ViewKey; tab: string; 
       return tab === 'log'
         ? (
           <section className="panel" aria-label="Issue log">
-            <div className="panel-head"><h2>Issue log</h2><p className="mut">Every problem found in the sources and what the pipeline did about it. Select a row for the full entry.</p></div>
+            <div className="panel-head"><h2>Every problem found</h2><p className="mut">Each problem found in the data, and what was done about it. Select a row to see all of it.</p></div>
             <ExplorerTable rows={dq} cols={ISSUE_COLS} filters={[{ key: 'severity', label: 'Severities' }, { key: 'department', label: 'Departments' }, { key: 'issue_type', label: 'Issue types' }]}
-              idKey="record_id" noun={['issue', 'issues']} empty="No data quality issues logged." />
+              idKey="record_id" noun={['problem', 'problems']} empty="No problems found in the data." />
           </section>
         )
-        : <DataQuality run={run} dq={dq} />;
+        : <DataQuality run={run} dq={dq} role={role} answers={await listAnswers()} />;
     default:
       return tab === 'scorecard'
-        ? <HeadlineMetrics metrics={run.metrics!} prev={run.previous_metrics} trend={run.trend} runId={run.id} />
+        ? <HeadlineMetrics metrics={run.metrics!} prev={run.previous_metrics} run={run} />
         : <ExecutiveSummary run={run} dq={dq} />;
   }
 }
