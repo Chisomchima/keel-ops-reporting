@@ -4,19 +4,19 @@
 
 ## The task decides the model
 
-Claude does not read raw rows here. n8n has already cleaned three sources and calculated every KPI. Claude receives about **2,900 input tokens** of metrics, comparison metrics, a monthly trend and a data-quality summary. It returns one structured tool call: a summary, risks, actions, DQ warnings and per-department answers. The hard part is judgement: deciding what matters, calling small samples low-confidence, and not overclaiming trends. There's no long-horizon reasoning, coding or large-document work.
+Claude does not read raw rows here. n8n has already cleaned three sources and calculated every KPI. Claude receives about **6,000 input tokens** (measured): metrics, comparison metrics, a monthly trend and a data-quality summary, plus the instructions and output format. It returns one structured tool call: a summary, risks, actions, DQ warnings and per-department answers. The hard part is judgement: deciding what matters, calling small samples low-confidence, and not overclaiming trends. There's no long-horizon reasoning, coding or large-document work.
 
 ## How I weighed it
 
 | | Haiku 5.5 | **Sonnet 5.5 (chosen)** | Opus 5.5 |
 |---|---|---|---|
 | Price (input / output per 1M tokens) | $0.10 / $0.50 | $2.00 / $10.00 | $4.00 / $20.00 |
-| Estimated cost per report* | ≈ $0.001 | ≈ $0.02 to $0.04 | ≈ $0.05 to $0.08 |
-| Quality on this task | Good at restating numbers; weaker at prioritising and at spotting what *doesn't* need a risk | Strong judgement and well-written concrete actions; follows "use only these numbers" reliably | Highest, but the extra reasoning has little to work on with ~3K tokens of pre-computed KPIs |
-| Latency | Fastest | Fast enough. The dashboard gets a 202 straight away, and the report appears in under a minute | Slowest |
+| Cost per report* | ≈ $0.002 (estimate) | **$0.033 (measured)** | ≈ $0.07 (estimate) |
+| Quality on this task | Good at restating numbers; weaker at prioritising and at spotting what *doesn't* need a risk | Strong judgement and well-written concrete actions; follows "use only these numbers" reliably | Highest, but the extra reasoning has little to work on with a short summary of pre-computed KPIs |
+| Latency | Fastest | Fast enough: about 22 seconds a run (measured). The dashboard gets a 202 straight away | Slowest |
 | Role | Fallback, and the budget mode | Primary | Rejected: cost and latency without a matching gain |
 
-\*Estimate: ~2,900 input tokens plus 1,000 to 3,000 output tokens (tool call plus adaptive thinking at medium effort). **Replace these with measured figures.** Every run stores `model`, `input_tokens`, `output_tokens`, `cost_usd` and `latency_ms`:
+\*Sonnet is measured on 3 live runs on 18 Dec 2026 (about 6,040 tokens in, 2,140 out). Haiku and Opus are estimates at the same token counts: Haiku only runs if Sonnet fails, and Opus is turned off. Every run stores `model`, `input_tokens`, `output_tokens`, `cost_usd` and `latency_ms`:
 
 ```sql
 select model, count(*) runs, round(avg(input_tokens)) in_tok, round(avg(output_tokens)) out_tok,
@@ -24,17 +24,16 @@ select model, count(*) runs, round(avg(input_tokens)) in_tok, round(avg(output_t
 from report_runs where insights_source like 'claude%' group by 1;
 ```
 
-| Measured (fill in after 3 runs each) | Haiku 5.5 | Sonnet 5.5 |
-|---|---|---|
-| Avg input / output tokens | ___ / ___ | ___ / ___ |
-| Avg cost per report | $___ | $___ |
-| Avg run time | ___ s | ___ s |
-| Grounding score (share of quoted numbers that match) | ___ | ___ |
-| My quality verdict (same period, side by side) | ___ | ___ |
+| Measured, Sonnet 5.5 (3 live runs, 18 Dec 2026) | |
+|---|---|
+| Avg input / output tokens | 6,043 / 2,135 |
+| Avg cost per report | $0.033 |
+| Avg run time | 21.9 s |
+| Grounding score (share of quoted numbers that match) | 0.98 (167 numbers; the only misses were "30" and "90", the period names) |
 
 ## Why Sonnet and not the cheapest model
 
-Even at the high estimate, a report costs a few cents. Leadership acts on the recommended actions, so a vague or wrong action costs far more than the price difference. Quality is worth paying for here; Opus-level capability is not. Running **Sonnet at medium effort** rather than Opus, or Sonnet at high effort, gets most of the quality for less money and time. The design also keeps cost under control without lowering the model: identical inputs reuse cached insights for $0, a daily budget switches to rule-based insights when reached, and a pre-flight check blocks oversized prompts.
+A report costs about three cents. Leadership acts on the recommended actions, so a vague or wrong action costs far more than the price difference. Quality is worth paying for here; Opus-level capability is not. Running **Sonnet at medium effort** rather than Opus, or Sonnet at high effort, gets most of the quality for less money and time. The design also keeps cost under control without lowering the model: identical inputs reuse cached insights for $0, a daily budget switches to rule-based insights when reached, and a pre-flight check blocks oversized prompts.
 
 ## Why Haiku as the fallback
 
