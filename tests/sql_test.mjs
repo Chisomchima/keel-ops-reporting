@@ -72,16 +72,49 @@ const failed = await rpc('fail_run', { run_id: s2.run_id, message: 'test failure
 const [f] = await q(`select status, status_detail from report_runs where id=$1`, [s2.run_id]);
 check('fail_run marks a running run failed', failed.updated === 1 && f.status === 'failed');
 
+// Review answers (dashboard → n8n /ops-answer → save_review_answer) and the open-questions email
+const save = p => rpc('save_review_answer', { answered_by: 'ada', answered_role: 'admin', ...p });
+const okCur = await save({ department: 'All departments', topic: 'currency', answer: 'NGN', note: 'confirmed by finance' });
+check('save_review_answer stores an answer with who gave it', okCur.ok === true && okCur.answer.answered_by === 'ada' && okCur.answer.note === 'confirmed by finance');
+const badCur = await save({ department: 'All departments', topic: 'currency', answer: 'naira' });
+check('save_review_answer refuses an answer that does not fit the question', badCur.ok === false && /three-letter/.test(badCur.error), badCur.error);
+check('save_review_answer refuses an unknown question and a missing name', (await save({ department: 'Sales', topic: 'drop_table', answer: 'x' })).ok === false
+  && (await rpc('save_review_answer', { department: 'Sales', topic: 'spend_mode', answer: 'per_record' })).ok === false);
+check('save_review_answer needs the records an "accept" covers', (await save({ department: 'Sales', topic: 'future_date', answer: 'accept' })).ok === false);
+await save({ department: 'All departments', topic: 'currency', answer: 'USD' });
+const live = await q(`select answer from review_answers where topic = 'currency' and withdrawn_at is null`);
+const kept = (await q(`select count(*)::int n from review_answers where topic = 'currency'`))[0].n;
+check('A new answer replaces the old one, the old one is kept as history', live.length === 1 && live[0].answer === 'USD' && kept === 2);
+await save({ department: 'Sales', topic: 'spend_mode', answer: 'monthly_repeated' });
+const withAnswers = await rpc('start_run', { ...first.vr, period_key: 'custom', period_start: '2025-07-01', period_end: '2025-12-31' });
+check('start_run hands the live answers to the workflow', withAnswers.answers.length === 2 && withAnswers.answers.some(a => a.topic === 'currency' && a.answer === 'USD'));
+const reopened = await save({ department: 'Sales', topic: 'spend_mode', answer: 'reopen' });
+check('Reopening withdraws the answer (kept, marked withdrawn)', reopened.ok && (await q(`select count(*)::int n from review_answers where topic='spend_mode' and withdrawn_at is not null and withdrawn_by='ada'`))[0].n === 1);
+
+const alert1 = await rpc('claim_review_alert', { digest: 'abc' });
+const alert2 = await rpc('claim_review_alert', { digest: 'abc' });
+const alert3 = await rpc('claim_review_alert', { digest: 'def' });
+check('Email only when the open questions change', alert1.send === true && alert2.send === false && alert3.send === true);
+check('Partial run: email check skipped, nothing recorded', (await rpc('claim_review_alert', { digest: 'xyz', skip: true })).send === false
+  && (await rpc('claim_review_alert', { digest: 'def' })).send === false);
+await rpc('claim_review_alert', { digest: 'def', reset: true });
+check('Failed email resets, so the next run sends it again', (await rpc('claim_review_alert', { digest: 'def' })).send === true);
+check('Nothing open → no email', (await rpc('claim_review_alert', { digest: '' })).send === false);
+
 // Anon role: can read reports and cleaned rows, cannot call RPCs or read settings
 await db.exec(`grant usage on schema public to anon; grant select on all tables in schema public to anon;`);   // Supabase's default grants
 await db.exec(`set role anon`);
 const canRead = (await q(`select count(*)::int n from clean_people`))[0].n === 92;
 let rpcBlocked = false; try { await q(`select public.finish_run('{}'::jsonb)`); } catch { rpcBlocked = true; }
+let answerBlocked = false; try { await q(`select public.save_review_answer('{}'::jsonb)`); } catch { answerBlocked = true; }
+let answerInsertBlocked = false; try { await q(`insert into review_answers (department, topic, answer, answered_by) values ('Sales','x','y','z')`); } catch { answerInsertBlocked = true; }
+const answersReadable = (await q(`select count(*)::int n from review_answers`))[0].n >= 2;
 const settingsHidden = (await q(`select count(*)::int n from app_settings`))[0].n === 0;
 await db.exec(`reset role`);
 check('anon can read cleaned records (dashboard)', canRead);
 check('anon cannot call write RPCs', rpcBlocked);
 check('anon cannot see settings (RLS)', settingsHidden);
+check('anon can read answers but cannot save one (only n8n can)', answersReadable && answerBlocked && answerInsertBlocked);
 
 // Retention
 await db.exec(`update app_settings set value = '1' where key = 'keep_clean_records_runs'`);
