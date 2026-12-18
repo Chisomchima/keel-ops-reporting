@@ -362,6 +362,8 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .disc[open]::details-content { block-size: auto; }
 .dl { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-12); font-weight: 500; color: var(--ink-2); background: var(--surface-2); padding: 4px 10px; border-radius: 99px; }
 .dl:hover { background: var(--surface-3); color: var(--ink); text-decoration: none; }
+button.dl { border: 0; font-family: inherit; cursor: pointer; }
+button.dl:disabled { opacity: .5; cursor: default; }
 .dl svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .kv { margin: 0; display: grid; }
 .kv div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: var(--s4); padding: 9px 0; font-size: var(--fs-13); }
@@ -881,3 +883,4 @@ html[data-nav="pending"] body { cursor: progress; }
 .dup-stats li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: var(--s3); align-items: center; padding: var(--s3) var(--s4); border-radius: var(--r-md); background: var(--surface-2); font-size: var(--fs-13); color: var(--ink-2); }
 .dup-stats li > .tnum { font-size: 22px; font-weight: 700; color: var(--ink); }
 .dup-stats li.warn { background: var(--warn-soft); }
+.records-count { margin: 2px 0 0; font-size: var(--fs-14); color: var(--ink-2); }
