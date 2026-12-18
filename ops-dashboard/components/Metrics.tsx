@@ -1,93 +1,133 @@
 import Link from 'next/link';
-import { DEPT_META, KPIS, valueOf, type Dept, type KpiDef } from '@/lib/kpis';
-import { fmt } from '@/lib/format';
-import type { Metrics, TrendPoint } from '@/lib/types';
+import { contextLine, DEPT_META, KPIS, valueOf, type Dept, type KpiDef } from '@/lib/kpis';
+import { change, dateRange, NA, pctChange, type Change } from '@/lib/format';
+import type { Metrics, ReportRun } from '@/lib/types';
 import { viewHref } from '@/lib/views';
-import { Delta, Sparkline } from './ui';
+import { ModalButton } from './Modal';
+import { ChangeLine } from './ui';
 
-type Props = { metrics: Metrics; prev: Metrics | null; trend: TrendPoint[] | null; runId: string };
-
-function sub(dept: Dept, key: string, cur: object): string | null {
-  // Small factual context lines under a few headline numbers (taken from the same run's metrics)
-  const v = (k: string) => valueOf(cur, k) as number | null | undefined;
-  if (dept === 'delivery' && key === 'active_projects') return `${fmt.num(v('blocked_projects'))} blocked · ${fmt.num(v('overdue_active_projects'))} past due`;
-  if (dept === 'delivery' && key === 'budget_variance' && v('budget_variance_pct') != null) return `${fmt.pct(v('budget_variance_pct'))} of budget`;
-  if (dept === 'people' && key === 'active_headcount') return `from ${fmt.num(v('headcount_at_start'))} at period start`;
-  if (dept === 'people' && key === 'new_hires') return `${fmt.num(v('exits'))} ${v('exits') === 1 ? 'exit' : 'exits'} in the same period`;
-  if (dept === 'sales' && key === 'win_rate' && (cur as { early_results?: boolean }).early_results === true) return `Early: ${fmt.num(v('open_deals'))} of ${fmt.num(v('total_leads'))} leads still open`;
-  if (dept === 'people' && key === 'attrition_rate' && v('attrition_rate') != null) return `${fmt.num(v('exits'))} of ${fmt.num(v('headcount_at_start'))} people`;
-  if (dept === 'sales' && key === 'pipeline_value') return `${fmt.num(v('open_deals'))} open deals`;
-  return null;
+/** What "before" means for this run, so every explanation can say it in words. */
+export type Compare = { now: string; before: string | null; basis: string };
+export function compareOf(run: ReportRun): Compare {
+  const now = dateRange(run.period_start, run.period_end);
+  if (!run.previous_start) return { now, before: null, basis: run.comparison_note ?? 'This report has no earlier period to compare with.' };
+  const before = dateRange(run.previous_start, run.previous_end);
+  const basis = run.period_key === 'ytd'
+    ? `"Before" means the same months last year (${before}), so seasons are compared like for like.`
+    : `"Before" means the same number of days just before this period (${before}).`;
+  return { now, before, basis };
 }
 
-function HeadlineMetric({ dept, def, cur, prev, trend }: { dept: Dept; def: KpiDef; cur: object; prev: object | null | undefined; trend: TrendPoint[] | null }) {
-  const value = valueOf(cur, def.key);
-  const spark = def.trend && trend && trend.length >= 3 ? trend.map(t => t[def.trend!] as number | null) : null;
-  const s = sub(dept, def.key, cur);
+function verdictOf(c: Change | null) {
+  if (!c) return null;
+  if (c.dir === 'flat') return 'It has not changed.';
+  if (c.tone === 'good') return 'So this counts as better.';
+  if (c.tone === 'bad') return 'So this counts as worse.';
+  return 'It is not judged as better or worse.';
+}
+
+/** The explanation behind one number: what it means, the sum, and how the change was judged. */
+function Explain({ def, cur, prev, cmp }: { def: KpiDef; cur: object; prev: object | null | undefined; cmp: Compare }) {
+  const value = valueOf(cur, def.key), before = prev == null ? undefined : valueOf(prev, def.key);
+  const sum = def.sum?.(cur as never) ?? null;
+  const c = change(value, before, def.kind === 'rate' ? 'rate' : 'count', def.polarity, def.f);
+  const rel = def.kind === 'rate' ? null : pctChange(value, before);
+  const verdict = verdictOf(c);
   return (
-    <div className="hm" title={def.hint}>
-      <div className="hm-label">{def.label}</div>
-      <div className="hm-row">
-        <div className="hm-value tnum">{def.f(value)}</div>
-        {spark && <Sparkline values={spark} label={def.label} />}
-      </div>
-      <Delta value={value} prev={prev === null ? undefined : valueOf(prev, def.key)} f={def.f} rate={def.kind === 'rate'} polarity={def.polarity} />
-      {s && <div className="hm-sub">{s}</div>}
+    <div className="explain">
+      <section><h3>What it means</h3><p>{def.what}</p></section>
+      <section><h3>How it is worked out</h3><p>{def.how}</p>{sum && <p className="ex-sum"><span>For this period</span>{sum}</p>}</section>
+      <section>
+        <h3>Compared with before</h3>
+        <dl className="ex-compare">
+          <div><dt>This period</dt><dd className="tnum">{def.f(value)}</dd><dd className="mut">{cmp.now}</dd></div>
+          <div><dt>Before</dt><dd className="tnum">{before == null ? NA : def.f(before)}</dd><dd className="mut">{cmp.before ?? 'No earlier period'}</dd></div>
+          {c && <div><dt>Change</dt><dd>{c.dir === 'flat' ? 'No change' : c.text}{rel != null && c.dir !== 'flat' ? <span className="mut"> ({(Math.abs(rel) * 100).toFixed(rel !== 0 && Math.abs(rel) < 0.1 ? 1 : 0)}% {c.dir === 'up' ? 'more' : 'less'})</span> : null}</dd></div>}
+        </dl>
+        <p className="mut small">{cmp.basis}</p>
+        {def.why && <p>{def.why} {verdict}</p>}
+      </section>
     </div>
   );
 }
 
-/** The scoreboard: three headline numbers per department, side by side. */
-export function HeadlineMetrics({ metrics, prev, trend, runId }: Props) {
+/** Info button that opens the explanation for one number. */
+export function KpiInfo({ def, cur, prev, cmp, dept }: { def: KpiDef; cur: object; prev: object | null | undefined; cmp: Compare; dept: Dept }) {
   return (
-    <section className="headline panel" aria-labelledby="h-kpis">
-      <h2 id="h-kpis" className="sr-only">Headline metrics</h2>
-      {(['sales', 'delivery', 'people'] as Dept[]).map(d => {
-        const cur = metrics[d];
-        return (
-          <div key={d} className="hl-col">
-            <Link className="hl-dept" href={viewHref(runId, d)}>{DEPT_META[d].title}<span aria-hidden="true"> →</span></Link>
-            {cur
-              ? KPIS[d].filter(k => k.headline).map(k => <HeadlineMetric key={k.key} dept={d} def={k} cur={cur} prev={prev ? prev[d] : null} trend={trend} />)
-              : <p className="empty-line">Source unavailable for this run, so no figures are shown.</p>}
-          </div>
-        );
-      })}
+    <ModalButton variant="info" label={`How "${def.label}" is worked out`} title={def.label} meta={`${DEPT_META[dept].title} · ${cmp.now}`}>
+      <Explain def={def} cur={cur} prev={prev} cmp={cmp} />
+    </ModalButton>
+  );
+}
+
+/** One headline number: name and info button, the figure, the change in words and one fact. */
+function Stat({ dept, def, cur, prev, cmp, big }: { dept: Dept; def: KpiDef; cur: object; prev: object | null | undefined; cmp: Compare; big?: boolean }) {
+  const value = valueOf(cur, def.key);
+  const ctx = contextLine(dept, def.key, cur);
+  return (
+    <div className={`stat${big ? ' big' : ''}`}>
+      <div className="stat-label"><span>{def.label}</span><KpiInfo def={def} cur={cur} prev={prev} cmp={cmp} dept={dept} /></div>
+      <div className="stat-value tnum">{def.f(value)}</div>
+      <ChangeLine value={value} prev={prev == null ? undefined : valueOf(prev, def.key)} f={def.f} rate={def.kind === 'rate'} polarity={def.polarity} />
+      {ctx && <div className="stat-ctx">{ctx}</div>}
+    </div>
+  );
+}
+
+/** Overview, Key numbers tab: three headline numbers per department, side by side. */
+export function HeadlineMetrics({ metrics, prev, run }: { metrics: Metrics; prev: Metrics | null; run: ReportRun }) {
+  const cmp = compareOf(run);
+  return (
+    <section className="panel" aria-labelledby="h-kpis">
+      <div className="panel-head"><h2 id="h-kpis">Key numbers by department</h2><p className="mut">Select <b>i</b> next to any number to see how it is worked out.</p></div>
+      <div className="dept-cols">
+        {(['sales', 'delivery', 'people'] as Dept[]).map(d => {
+          const cur = metrics[d];
+          return (
+            <div key={d} className="dept-col">
+              <Link className="dept-col-head" href={viewHref(run.id, d)}>{DEPT_META[d].title}<span aria-hidden="true"> →</span></Link>
+              {cur
+                ? KPIS[d].filter(k => k.headline).map(k => <Stat key={k.key} dept={d} def={k} cur={cur} prev={prev ? prev[d] : null} cmp={cmp} />)
+                : <p className="empty-line">No figures: {DEPT_META[d].source} could not be read for this report.</p>}
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }
 
-/** A department's scorecard: its headline numbers as large cards, then every other KPI in a compact grid. */
-export function KpiCards({ dept, cur, prev, trend }: { dept: Dept; cur: object; prev: object | null | undefined; trend: TrendPoint[] | null }) {
+/** A department's numbers: the three that matter most, then every other number in one table. */
+export function KpiCards({ dept, cur, prev, run }: { dept: Dept; cur: object; prev: object | null | undefined; run: ReportRun }) {
+  const cmp = compareOf(run);
+  const rest = KPIS[dept].filter(k => !k.headline);
   return (<>
-    <section className="kpi-cards" aria-label="Headline metrics">
-      {KPIS[dept].filter(k => k.headline).map(k => (
-        <div key={k.key} className="panel kpi-card"><HeadlineMetric dept={dept} def={k} cur={cur} prev={prev} trend={trend} /></div>
-      ))}
+    <section className="panel" aria-labelledby="h-key">
+      <div className="panel-head"><h2 id="h-key">Key numbers</h2><p className="mut">{cmp.before ? `Compared with ${cmp.before}.` : 'No earlier period to compare with.'} Select <b>i</b> to see how a number is worked out.</p></div>
+      <div className="stat-row">{KPIS[dept].filter(k => k.headline).map(k => <Stat key={k.key} big dept={dept} def={k} cur={cur} prev={prev} cmp={cmp} />)}</div>
     </section>
     <section className="panel" aria-labelledby="h-more">
-      <div className="panel-head"><h2 id="h-more">All metrics</h2><span className="mut">Compared with the previous period of the same length. Hover a metric for its definition.</span></div>
-      <MetricGrid dept={dept} cur={cur} prev={prev} />
+      <div className="panel-head"><h2 id="h-more">All the numbers</h2></div>
+      <div className="table-scroll" tabIndex={0} role="region" aria-label="All the numbers">
+        <table className="dt num-table">
+          <thead><tr><th scope="col">Measure</th><th scope="col" className="n">This period</th><th scope="col" className="n">Before</th><th scope="col">Change</th><th scope="col"><span className="sr-only">How it is worked out</span></th></tr></thead>
+          <tbody>
+            {rest.map(def => {
+              const value = valueOf(cur, def.key), before = prev == null ? undefined : valueOf(prev, def.key);
+              return (
+                <tr key={def.key}>
+                  <th scope="row">{def.label}</th>
+                  <td className="n tnum strong">{def.f(value)}</td>
+                  <td className="n tnum mut">{before === undefined ? NA : def.f(before)}</td>
+                  <td><ChangeLine value={value} prev={before} f={def.f} rate={def.kind === 'rate'} polarity={def.polarity} /></td>
+                  <td className="info-cell"><KpiInfo def={def} cur={cur} prev={prev} cmp={cmp} dept={dept} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </section>
   </>);
 }
 
-/** Compact, typography-led grid for a department's secondary metrics. */
-export function MetricGrid({ dept, cur, prev }: { dept: Dept; cur: object; prev: object | null | undefined }) {
-  return (
-    <dl className="mgrid">
-      {KPIS[dept].filter(k => !k.headline).map(def => {
-        const value = valueOf(cur, def.key);
-        return (
-          <div key={def.key} className="mg" title={def.hint}>
-            <dt>{def.label}</dt>
-            <dd>
-              <span className="mg-value tnum">{def.f(value)}</span>
-            </dd>
-            <dd className="mg-delta"><Delta value={value} prev={prev == null ? undefined : valueOf(prev, def.key)} f={def.f} rate={def.kind === 'rate'} polarity={def.polarity} /></dd>
-          </div>
-        );
-      })}
-    </dl>
-  );
-}
