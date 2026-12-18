@@ -13,6 +13,7 @@ export type SalesMetrics = {
 export type DeliveryMetrics = {
   active_projects: number; completed_projects: number; blocked_projects: number;
   blocked_share_of_active: number | null; overdue_active_projects: number;
+  completed_with_due_date?: number; on_time_projects?: number; costed_projects?: number; total_budget?: number | null;   // missing on runs before v2.4
   on_time_completion_rate: number | null; average_delay_days: number | null; late_completed_projects: number;
   budget_variance: number | null; budget_variance_pct: number | null; over_budget_projects: number;
   delivery_load_by_team: { team: string; active: number; blocked: number; completed: number; late: number; over_budget: number }[];
@@ -59,8 +60,25 @@ export type ReportRun = {
     records_loaded?: Record<string, number>; records_in_period?: Record<string, number>;
     records_with_issues?: Record<string, number>; spend_mode?: string;
     column_map?: Record<string, Record<string, string | string[] | null>>;
+    currency?: string | null; currency_seen?: Record<string, number>; needs_review?: ReviewItem[];   // missing on runs before v2.4
+    review_open?: number; duplicates?: Record<string, DuplicateSummary>;                              // missing on runs before v2.5
   } | null;
 };
+
+/** Something the pipeline could not decide on its own: a person has to confirm it. */
+export type ReviewItem = {
+  department: string; topic: string; count: number | null; title: string; detail: string; what_we_did: string; question: string;
+  // v2.5: answers from the dashboard. Older runs have none of these, and every item counts as open.
+  key?: string; kind?: 'setting' | 'records'; status?: 'open' | 'answered'; fingerprint?: string; seen?: string[]; reopened?: string;
+  answer?: { value: string; label: string; note: string | null; by: string; at: string };
+};
+export const isOpen = (r: ReviewItem) => r.status !== 'answered';
+export const reviewKey = (r: { department: string; topic: string }) => `${r.department}|${r.topic}`;
+
+/** An answer saved on the dashboard that the next report will use (review_answers, not withdrawn). */
+export type LiveAnswer = { department: string; topic: string; answer: string; note: string | null; fingerprint: string | null; answered_by: string; answered_at: string };
+
+export type DuplicateSummary = { rows_checked: number; exact: number; conflicting: number; rule: string };
 
 export type DqIssue = {
   severity: string; department: string; source: string; record_id: string; field: string;
