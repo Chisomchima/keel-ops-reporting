@@ -2,14 +2,15 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { fmt, monthLabel } from '@/lib/format';
 import { DEPT_META, type Dept } from '@/lib/kpis';
-import type { DqIssue, Insights, Metrics, ReportRun, SourceHealth, TrendPoint } from '@/lib/types';
+import type { Role } from '@/lib/roles';
+import { isOpen, type DqIssue, type Insights, type LiveAnswer, type Metrics, type ReportRun, type SourceHealth, type TrendPoint } from '@/lib/types';
 import { viewHref, type DeptTab } from '@/lib/views';
-import { BarTable, ColumnChart, Meter, type Point } from './Charts';
+import { BarTable, ColumnChart, SplitBar, type Point } from './Charts';
 import ExplorerTable, { type ExplorerCol, type ExplorerFilter } from './ExplorerTable';
 import { KpiCards } from './Metrics';
 import { ActionList, RiskList } from './RisksActions';
-import { IssueSummary, ISSUE_COLS } from './Diagnostics';
-import { Prose, SOURCE_TONE, StatusDot } from './ui';
+import { DuplicatesPanel, IssueSummary, ISSUE_COLS, ReviewList } from './Diagnostics';
+import { Illustration, Prose, SOURCE_LABEL, SOURCE_TONE, StatusDot } from './ui';
 
 // A department page is one view with five tabs (see DEPT_TABS in lib/views.ts):
 //   Overview  the KPI scorecard and a one-line AI takeaway
@@ -50,7 +51,7 @@ const RECORDS: Record<Dept, { cols: ExplorerCol[]; filters: ExplorerFilter[]; no
 
 /* ---------- Helpers shared by the tabs ---------- */
 const hasTrend = (trend: TrendPoint[] | null) => (trend?.length ?? 0) >= 3;
-const TrendNote = () => <p className="trend-note">Monthly charts appear for periods that span three or more months. Choose Last 90 days or Year to date to see them.</p>;
+const TrendNote = () => <p className="trend-note">Month-by-month charts need a period of three months or more. Choose Last 90 days or Year to date to see them.</p>;
 const pts = (trend: TrendPoint[] | null, pick: (t: TrendPoint) => (number | null)[]): Point[] =>
   (trend ?? []).map(t => ({ label: monthLabel(t.month), tipLabel: monthLabel(t.month, true), partial: t.partial, values: pick(t) }));
 const firstSentence = (t: string) => t.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0] ?? '';
@@ -58,17 +59,17 @@ const firstSentence = (t: string) => t.replace(/\s+/g, ' ').trim().split(/(?<=[.
 /** The source pill shown at the right of the tab strip. */
 export function SourcePill({ dept, health }: { dept: Dept; health?: SourceHealth }) {
   const meta = DEPT_META[dept], h = health?.[meta.sourceKey];
-  return <span className="dept-src">{h ? <StatusDot tone={SOURCE_TONE[h.status] ?? 'warn'}>{meta.source} · {fmt.num(h.rows)} rows</StatusDot> : meta.source}</span>;
+  return <span className="dept-src">{h ? <StatusDot tone={SOURCE_TONE[h.status] ?? 'warn'}>Data from {meta.source}: {fmt.num(h.rows)} rows, {(SOURCE_LABEL[h.status] ?? h.status).toLowerCase()}</StatusDot> : `Data from ${meta.source}`}</span>;
 }
 
 function Unavailable({ dept, health }: { dept: Dept; health?: SourceHealth }) {
   const meta = DEPT_META[dept], h = health?.[meta.sourceKey];
   return (
-    <section className="panel">
-      <div className="state-inline">
-        <p><b>No figures for {meta.title}.</b> {meta.source} could not be read during this run{h?.detail ? `: ${h.detail}` : '.'}</p>
-        <p className="mut">The other departments were still calculated. Run the report again once the source is reachable.</p>
-      </div>
+    <section className="panel state">
+      <Illustration name="no-signal" size={160} />
+      <h2>No figures for {meta.title} in this report</h2>
+      <p>We couldn&rsquo;t read {meta.source} while making this report{h?.detail ? ` (${h.detail})` : ''}.</p>
+      <p className="mut">We show nothing rather than zeros, because a zero would look like real news. The other departments are not affected. Run the report again once {meta.source} is working.</p>
     </section>
   );
 }
@@ -85,7 +86,7 @@ export function deptInsights(dept: Dept, ai: Insights | null) {
 export const deptIssues = (dept: Dept, dq: DqIssue[]) => dq.filter(i => i.department === DEPT_META[dept].label);
 
 /* ---------- The page ---------- */
-export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wholeReport = true }: { dept: Dept; tab: DeptTab; run: ReportRun; dq: DqIssue[]; records?: Row[]; canSeeRecords?: boolean; wholeReport?: boolean }) {
+export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wholeReport = true, role, answers }: { dept: Dept; tab: DeptTab; run: ReportRun; dq: DqIssue[]; records?: Row[]; canSeeRecords?: boolean; wholeReport?: boolean; role?: Role; answers?: LiveAnswer[] }) {
   const m = run.metrics?.[dept] ?? null;
   const health = run.source_health ?? undefined;
   switch (tab) {
@@ -93,13 +94,14 @@ export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wh
       if (!canSeeRecords) return (
         <section className="panel" aria-label={`${DEPT_META[dept].title} records`}>
           <div className="panel-head"><h2>Records in this period</h2></div>
-          <p className="empty-line">Individual {DEPT_META[dept].title} records are restricted to that department&rsquo;s lead and admins. The figures on the other tabs are aggregates.</p>
+          <div className="empty-illo"><Illustration name="access" size={150} /></div>
+          <p className="empty-line center">Individual {DEPT_META[dept].title} records are restricted to that department&rsquo;s lead and admins. The other tabs show totals only.</p>
         </section>
       );
       const r = RECORDS[dept];
       return (
         <section className="panel" aria-label={`${DEPT_META[dept].title} records`}>
-          <div className="panel-head"><h2>Records in this period</h2><p className="mut">Cleaned rows from {DEPT_META[dept].source} that fall inside the reporting period. Select a row to see every field.</p></div>
+          <div className="panel-head"><h2>Records in this period</h2><p className="mut">The rows from {DEPT_META[dept].source} behind this period&rsquo;s numbers, after cleaning. Select a row to see every field.</p></div>
           <ExplorerTable rows={records ?? []} cols={r.cols} filters={r.filters} flagKey="dq_flags" idKey="record_id" noun={r.noun}
             exportHref={`/api/export?run=${run.id}&source=${DEPT_META[dept].sourceKey}`}
             empty="No cleaned records stored for this run (an older run, or pruned by the retention setting)." />
@@ -108,12 +110,16 @@ export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wh
     }
     case 'quality': {
       const issues = deptIssues(dept, dq);
+      const review = (run.dq_summary?.needs_review ?? []).filter(r => r.department === DEPT_META[dept].label || r.department === 'All departments');
       return (<>
+        {review.length > 0 && <ReviewList items={review} role={role} answers={answers} />}
+        <DuplicatesPanel label={DEPT_META[dept].label} source={DEPT_META[dept].source} summary={run.dq_summary?.duplicates?.[DEPT_META[dept].label]}
+          issues={issues} rowsRead={health?.[DEPT_META[dept].sourceKey]?.rows} />
         <IssueSummary issues={issues} health={health ? Object.fromEntries(Object.entries(health).filter(([k]) => k === DEPT_META[dept].sourceKey)) : undefined} />
         <section className="panel" aria-label="Issue log">
-          <div className="panel-head"><h2>Issue log</h2><p className="mut">Every problem found in {DEPT_META[dept].source} and what the pipeline did about it.</p></div>
+          <div className="panel-head"><h2>Every problem found</h2><p className="mut">Each problem found in {DEPT_META[dept].source}, and what was done about it.</p></div>
           <ExplorerTable rows={issues} cols={ISSUE_COLS.filter(c => c.key !== 'department')} filters={[{ key: 'severity', label: 'Severities' }, { key: 'issue_type', label: 'Issue types' }]}
-            idKey="record_id" noun={['issue', 'issues']} empty="No data quality issues for this department." />
+            idKey="record_id" noun={['problem', 'problems']} empty="No problems found in this department's data." />
         </section>
       </>);
     }
@@ -125,16 +131,16 @@ export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wh
     const { risks, actions } = deptInsights(dept, run.insights);
     return (<>
       <section className="panel" aria-labelledby="h-analysis">
-        <div className="panel-head"><h2 id="h-analysis">AI analysis</h2></div>
+        <div className="panel-head"><h2 id="h-analysis">What the analysis says</h2><p className="mut">Written by AI from the numbers on the Overview tab.</p></div>
         {text ? <Prose className="analysis" text={text} /> : <p className="empty-line">No department analysis for this run.</p>}
       </section>
       <div className="split">
         <section className="panel" aria-labelledby="h-drisks">
-          <div className="panel-head"><h2 id="h-drisks">Risks</h2><span className="mut">{risks.length ? `${risks.length} flagged for ${DEPT_META[dept].title}` : ''}</span></div>
+          <div className="panel-head"><h2 id="h-drisks">Things to watch</h2><span className="mut">{risks.length ? `${risks.length} flagged for ${DEPT_META[dept].title}` : ''}</span></div>
           <RiskList risks={risks} empty="No risks flagged for this department." />
         </section>
         <section className="panel" aria-labelledby="h-dacts">
-          <div className="panel-head"><h2 id="h-dacts">Related actions</h2></div>
+          <div className="panel-head"><h2 id="h-dacts">Suggested actions</h2></div>
           <ActionList actions={actions} empty="No actions mention this department." />
           {wholeReport && run.insights?.recommended_actions?.length ? <Link className="more" href={viewHref(run.id, 'risks', 'actions')}>All recommended actions →</Link> : null}
         </section>
@@ -146,21 +152,28 @@ export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wh
 
   // Overview
   const takeaway = text ? firstSentence(text) : '';
+  const review = (run.dq_summary?.needs_review ?? []).filter(r => isOpen(r) && (r.department === DEPT_META[dept].label || r.department === 'All departments'));
   return (<>
-    {takeaway && (
-      <Link className="takeaway" href={viewHref(run.id, dept, 'insights')}>
-        <span className="rb-label">AI takeaway</span>
-        <Prose text={takeaway} />
-        <span className="more">Read the full analysis →</span>
+    <div className="page-intro">
+      <p className="page-q">{DEPT_META[dept].question}</p>
+      {takeaway && (
+        <div className="page-takeaway"><span className="rb-label">In short</span> <Prose text={takeaway} /> <Link href={viewHref(run.id, dept, 'insights')}>Read more</Link></div>
+      )}
+    </div>
+    {review.length > 0 && (
+      <Link className="callout" href={viewHref(run.id, dept, 'quality')}>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3" /><path d="M4 17c.9-3 3.2-4.5 6-4.5s5.1 1.5 6 4.5" /></svg>
+        <span><b>{review.length} {review.length === 1 ? 'question needs' : 'questions need'} an answer before these numbers are certain.</b> {review.map(r => r.title.charAt(0).toLowerCase() + r.title.slice(1)).slice(0, 2).join(', ')}{review.length > 2 ? ' and more' : ''}.</span>
+        <span className="more">See what and why →</span>
       </Link>
     )}
-    <KpiCards dept={dept} cur={m} prev={prev ? prev[dept] : null} trend={trend} />
+    <KpiCards dept={dept} cur={m} prev={prev ? prev[dept] : null} run={run} />
   </>);
 }
 
 /* ---------- Trends tab: charts first, then the breakdown table ---------- */
 function Section({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
-  return <section className="panel"><div className="panel-head"><h2>{title}</h2><span className="mut">{sub}</span></div>{children}</section>;
+  return <section className="panel"><div className="panel-head"><h2>{title}</h2><p className="mut">{sub}</p></div>{children}</section>;
 }
 
 function Trends({ dept, metrics, trend }: { dept: Dept; metrics: Metrics; trend: TrendPoint[] | null }) {
@@ -169,16 +182,17 @@ function Trends({ dept, metrics, trend }: { dept: Dept; metrics: Metrics; trend:
     const s = metrics.sales!;
     const rows = [...s.revenue_by_lead_source].sort((a, b) => (b.revenue_won ?? 0) - (a.revenue_won ?? 0));
     return (<>
-      <Section title="Monthly trend" sub="Revenue and conversion by month">
+      <Section title="Month by month" sub="How revenue and the win rate moved during the period">
         <div className="charts-2">
           {hasTrend(trend) ? (<>
-            <ColumnChart title="Revenue won by month" points={pts(trend, t => [t.revenue_won])} series={[{ name: 'Revenue won', tone: 'accent' }]} f={fmt.money} axisF={fmt.moneyShort} />
-            <ColumnChart title="Win rate by month" mode="line" scaleMax={1} points={pts(trend, t => [t.win_rate])} series={[{ name: 'Win rate', tone: 'accent' }]} f={fmt.pct} axisF={fmt.pct0}
-              note="Months with no closed deals have no win rate." />
+            <ColumnChart title="Revenue won each month" points={pts(trend, t => [t.revenue_won])} series={[{ name: 'Revenue won', tone: 'accent' }]} f={fmt.money} axisF={fmt.moneyShort}
+              how="Each bar is one month. A taller bar means more money from won deals." />
+            <ColumnChart title="Win rate each month" scaleMax={1} points={pts(trend, t => [t.win_rate])} series={[{ name: 'Win rate', tone: 'accent' }]} f={fmt.pct} axisF={fmt.pct0}
+              how="Each bar is one month: of the deals decided that month, the share we won." note="A month with no bar had no deals decided, so it has no win rate." />
           </>) : <TrendNote />}
         </div>
       </Section>
-      <Section title="Lead sources" sub="Revenue contribution and conversion by source">
+      <Section title="Where leads come from" sub="Revenue and win rate for each lead source, biggest earner first. The bar shows revenue won.">
         <BarTable caption="Revenue by lead source" labelH="Source" rows={rows} label="lead_source" bar="revenue_won" barName="Revenue won" barF={fmt.money}
           cols={[{ h: 'Share', k: 'share_of_revenue', f: fmt.pct }, { h: 'Leads', k: 'leads', f: fmt.num }, { h: 'Won', k: 'deals_won', f: fmt.num },
             { h: 'Win rate', k: 'win_rate', f: fmt.pct }, { h: 'Pipeline', k: 'pipeline_value', f: fmt.money, muted: true }]} />
@@ -192,29 +206,32 @@ function Trends({ dept, metrics, trend }: { dept: Dept; metrics: Metrics; trend:
     const completion = pts(trend, t => t.projects_completed == null ? [null, null] : [Math.max(0, t.projects_completed - (t.late_completions ?? 0)), t.late_completions ?? 0]);
     const teams = [...d.delivery_load_by_team].sort((a, b) => b.active - a.active || b.completed - a.completed);
     return (<>
-      <Section title="Delivery health" sub="Completions by month and how much active work is blocked">
+      <Section title="Finished and stuck projects" sub="Projects finished each month, and how many projects in progress are stuck">
         <div className="charts-2">
           {hasTrend(trend)
-            ? <ColumnChart title="Projects completed by month" mode="stacked" points={completion} series={[{ name: 'On time', tone: 'accent' }, { name: 'Late', tone: 'ember' }]} f={fmt.num} />
+            ? <ColumnChart title="Projects finished each month" mode="stacked" points={completion} series={[{ name: 'On time', tone: 'accent' }, { name: 'Late', tone: 'ember' }]} f={fmt.num}
+                how="Each bar is one month and its full height is the projects finished that month. The orange part finished after its due date." />
             : <TrendNote />}
           <div className="chart">
-            <div className="chart-title">Blocked vs active</div>
-            <Meter part={d.blocked_projects} whole={d.active_projects} partName="Blocked" wholeName="Active projects" />
+            <div className="chart-title">Projects in progress at the end of the period</div>
+            <SplitBar caption="Projects in progress" total={d.active_projects}
+              parts={[{ name: 'Moving', value: d.active_projects - d.blocked_projects, tone: 'accent' }, { name: 'Blocked', value: d.blocked_projects, tone: 'ember' }]} />
+            <p className="chart-how">The bar is all {fmt.num(d.active_projects)} projects in progress, split into moving and blocked.</p>
             <dl className="facts">
-              <div><dt>Active past due date</dt><dd className="tnum">{fmt.num(d.overdue_active_projects)}</dd></div>
-              <div><dt>Late completions</dt><dd className="tnum">{fmt.num(d.late_completed_projects)}</dd></div>
-              <div><dt>Budget variance</dt><dd className="tnum">{fmt.signedMoney(d.budget_variance)}{d.budget_variance_pct != null && <span className="mut"> · {fmt.pct(d.budget_variance_pct)}</span>}</dd></div>
+              <div><dt>In progress and past due</dt><dd className="tnum">{fmt.num(d.overdue_active_projects)}</dd></div>
+              <div><dt>Finished late</dt><dd className="tnum">{fmt.num(d.late_completed_projects)}</dd></div>
+              <div><dt>Over or under budget</dt><dd className="tnum">{fmt.signedMoney(d.budget_variance)}</dd></div>
             </dl>
           </div>
         </div>
       </Section>
-      <Section title="Team delivery" sub="Active load per team, with blocked projects">
-        <BarTable caption="Delivery load by team" labelH="Team" rows={teams} label="team" bar="active" stackK="blocked" barName="Active" stackName="Blocked" barF={fmt.num}
-          cols={[{ h: 'Blocked', k: 'blocked', f: fmt.num }, { h: 'Completed', k: 'completed', f: fmt.num }, { h: 'Late', k: 'late', f: fmt.num }, { h: 'Over budget', k: 'over_budget', f: fmt.num }]} />
+      <Section title="Teams" sub="Projects in progress for each team. The orange part of each bar is blocked.">
+        <BarTable caption="Delivery load by team" labelH="Team" rows={teams} label="team" bar="active" stackK="blocked" barName="In progress" stackName="Blocked" barF={fmt.num}
+          cols={[{ h: 'Blocked', k: 'blocked', f: fmt.num }, { h: 'Finished', k: 'completed', f: fmt.num }, { h: 'Late', k: 'late', f: fmt.num }, { h: 'Over budget', k: 'over_budget', f: fmt.num }]} />
       </Section>
       {d.active_load_by_owner.length > 0 && (
-        <Section title="Active load by owner" sub={`Top ${Math.min(8, d.active_load_by_owner.length)}`}>
-          <BarTable caption="Active load by owner" labelH="Owner" rows={d.active_load_by_owner.slice(0, 8)} label="owner" bar="active" stackK="blocked" barName="Active" stackName="Blocked" barF={fmt.num}
+        <Section title="Projects in progress per owner" sub={`The ${Math.min(8, d.active_load_by_owner.length)} owners with the most projects. The orange part is blocked.`}>
+          <BarTable caption="Active load by owner" labelH="Owner" rows={d.active_load_by_owner.slice(0, 8)} label="owner" bar="active" stackK="blocked" barName="In progress" stackName="Blocked" barF={fmt.num}
             cols={[{ h: 'Blocked', k: 'blocked', f: fmt.num }]} />
         </Section>
       )}
@@ -224,30 +241,31 @@ function Trends({ dept, metrics, trend }: { dept: Dept; metrics: Metrics; trend:
   const pe = metrics.people!;
   const depts = [...pe.headcount_by_department].sort((a, b) => b.active_headcount - a.active_headcount);
   return (<>
-    <Section title="Headcount movement" sub="Hires, exits and the net effect on headcount">
+    <Section title="People joining and leaving" sub="Who joined and who left each month, and the effect on the size of the team">
       <div className="charts-2">
         {hasTrend(trend)
-          ? <ColumnChart title="Hires and exits by month" mode="diverging" points={pts(trend, t => [t.new_hires, t.exits])}
-              series={[{ name: 'New hires', tone: 'accent' }, { name: 'Exits', tone: 'ember' }]} f={fmt.num} />
+          ? <ColumnChart title="Joined and left each month" mode="grouped" points={pts(trend, t => [t.new_hires, t.exits])}
+              series={[{ name: 'Joined', tone: 'accent' }, { name: 'Left', tone: 'ember' }]} f={fmt.num}
+              how="Each month has two bars side by side: blue for people who joined, orange for people who left." />
           : <TrendNote />}
         <div className="chart">
-          <div className="chart-title">Headcount over the period</div>
+          <div className="chart-title">Team size over the period</div>
           <div className="hc">
             <div><span className="hc-k">Start</span><span className="hc-v tnum">{fmt.num(pe.headcount_at_start)}</span></div>
             <svg viewBox="0 0 60 12" aria-hidden="true" className="hc-arrow"><path d="M2 6h54M50 2l6 4-6 4" /></svg>
             <div><span className="hc-k">End</span><span className="hc-v tnum">{fmt.num(pe.active_headcount)}</span></div>
             <div className="hc-net"><span className="hc-k">Net change</span><span className="hc-v tnum">{fmt.signed(pe.net_headcount_change)}</span></div>
           </div>
-          <p className="chart-note">{fmt.num(pe.new_hires)} {pe.new_hires === 1 ? 'hire' : 'hires'} and {fmt.num(pe.exits)} {pe.exits === 1 ? 'exit' : 'exits'} in the period. {fmt.num(pe.upcoming_starts)} accepted {pe.upcoming_starts === 1 ? 'offer starts' : 'offers start'} after it.</p>
+          <p className="chart-how">{fmt.num(pe.new_hires)} joined and {fmt.num(pe.exits)} left during the period. {fmt.num(pe.upcoming_starts)} more {pe.upcoming_starts === 1 ? 'person has' : 'people have'} accepted an offer and start{pe.upcoming_starts === 1 ? 's' : ''} later.</p>
         </div>
       </div>
     </Section>
-    <Section title="Departments" sub="Headcount at period end, hiring and attrition">
-      <BarTable caption="Headcount by department" labelH="Department" rows={depts} label="department" bar="active_headcount" barName="Headcount" barF={fmt.num}
-        cols={[{ h: 'Applications', k: 'applications', f: fmt.num }, { h: 'Hires', k: 'new_hires', f: fmt.num },
-          { h: 'Exits', k: 'exits', f: fmt.num, cell: r => r.exits_hidden ? 'Under 3' : null },
-          { h: 'Attrition', k: 'attrition_rate', f: fmt.pct, cell: r => r.exits_hidden ? 'Hidden' : r.attrition_rate != null ? `${fmt.pct(r.attrition_rate)} (${r.exits} of ${r.headcount_at_start})` : null }]} />
-      {depts.some(d => d.exits_hidden) && <p className="chart-note">Exits are hidden for departments with fewer than 3, so no one can be picked out.</p>}
+    <Section title="Departments" sub="Staff at the end of the period for each department (the bar), with hiring and leaving">
+      <BarTable caption="Staff by department" labelH="Department" rows={depts} label="department" bar="active_headcount" barName="Staff at the end" barF={fmt.num}
+        cols={[{ h: 'Applications', k: 'applications', f: fmt.num }, { h: 'Joined', k: 'new_hires', f: fmt.num },
+          { h: 'Left', k: 'exits', f: fmt.num, cell: r => r.exits_hidden ? 'Under 3' : null },
+          { h: 'Share who left', k: 'attrition_rate', f: fmt.pct, cell: r => r.exits_hidden ? 'Hidden' : r.attrition_rate != null ? `${fmt.pct(r.attrition_rate)} (${r.exits} of ${r.headcount_at_start})` : null }]} />
+      {depts.some(d => d.exits_hidden) && <p className="chart-note">Where only 1 or 2 people left a department, we hide the number so nobody can work out who it was.</p>}
     </Section>
   </>);
 }
