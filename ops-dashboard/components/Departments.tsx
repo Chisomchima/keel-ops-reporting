@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { fmt, monthLabel } from '@/lib/format';
+import { dateRange, fmt, monthLabel } from '@/lib/format';
 import { DEPT_META, type Dept } from '@/lib/kpis';
 import type { Role } from '@/lib/roles';
 import { isOpen, type DqIssue, type Insights, type LiveAnswer, type Metrics, type ReportRun, type SourceHealth, type TrendPoint } from '@/lib/types';
@@ -56,10 +56,17 @@ const pts = (trend: TrendPoint[] | null, pick: (t: TrendPoint) => (number | null
   (trend ?? []).map(t => ({ label: monthLabel(t.month), tipLabel: monthLabel(t.month, true), partial: t.partial, values: pick(t) }));
 const firstSentence = (t: string) => t.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z])/)[0] ?? '';
 
+/** Which rows count as "in this period", per department (matches in_period in Build Report). */
+const IN_PERIOD: Record<Dept, string> = {
+  sales: 'A lead is listed when its lead date falls in the period.',
+  delivery: 'A project is listed when it finished in the period or was still in progress during it.',
+  people: 'A person is listed when they applied, got an offer, joined or left in the period, or were still employed at its end.',
+};
+
 /** The source pill shown at the right of the tab strip. */
 export function SourcePill({ dept, health }: { dept: Dept; health?: SourceHealth }) {
   const meta = DEPT_META[dept], h = health?.[meta.sourceKey];
-  return <span className="dept-src">{h ? <StatusDot tone={SOURCE_TONE[h.status] ?? 'warn'}>Data from {meta.source}: {fmt.num(h.rows)} rows, {(SOURCE_LABEL[h.status] ?? h.status).toLowerCase()}</StatusDot> : `Data from ${meta.source}`}</span>;
+  return <span className="dept-src">{h ? <StatusDot tone={SOURCE_TONE[h.status] ?? 'warn'}>{meta.source}: {fmt.num(h.rows)} rows read (all dates), {(SOURCE_LABEL[h.status] ?? h.status).toLowerCase()}</StatusDot> : `Data from ${meta.source}`}</span>;
 }
 
 function Unavailable({ dept, health }: { dept: Dept; health?: SourceHealth }) {
@@ -98,12 +105,17 @@ export function DeptPage({ dept, tab, run, dq, records, canSeeRecords = true, wh
           <p className="empty-line center">Individual {DEPT_META[dept].title} records are restricted to that department&rsquo;s lead and admins. The other tabs show totals only.</p>
         </section>
       );
-      const r = RECORDS[dept];
+      const r = RECORDS[dept], shown = records?.length ?? 0, read = health?.[DEPT_META[dept].sourceKey]?.rows;
       return (
         <section className="panel" aria-label={`${DEPT_META[dept].title} records`}>
-          <div className="panel-head"><h2>Records in this period</h2><p className="mut">The rows from {DEPT_META[dept].source} behind this period&rsquo;s numbers, after cleaning. Select a row to see every field.</p></div>
+          <div className="panel-head">
+            <h2>Records in this period</h2>
+            <p className="records-count"><b className="tnum">{fmt.num(shown)}</b> {shown === 1 ? r.noun[0] : r.noun[1]} from {dateRange(run.period_start, run.period_end)}
+              {read != null && <>, out of <b className="tnum">{fmt.num(read)}</b> rows read from {DEPT_META[dept].source}</>}.</p>
+            <p className="mut">{IN_PERIOD[dept]} The other rows are outside this period, but they still count for the comparison, the month-by-month charts and the data checks. Select a row to see every field.</p>
+          </div>
           <ExplorerTable rows={records ?? []} cols={r.cols} filters={r.filters} flagKey="dq_flags" idKey="record_id" noun={r.noun}
-            exportHref={`/api/export?run=${run.id}&source=${DEPT_META[dept].sourceKey}`}
+            exportName={`${DEPT_META[dept].sourceKey}_${run.period_start}_to_${run.period_end}.csv`}
             empty="No cleaned records stored for this run (an older run, or pruned by the retention setting)." />
         </section>
       );
