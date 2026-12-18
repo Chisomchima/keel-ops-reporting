@@ -36,10 +36,11 @@
 6. **Dashboard:** `cd ops-dashboard && cp .env.local.example .env.local`, fill it in (the Supabase **publishable/anon** key, never the service_role key; `N8N_WEBHOOK_SECRET` must match step 3), then `npm install`. Set up sign-in (see *Roles and sign-in* below): `SESSION_SECRET` and one `DASHBOARD_ACCOUNTS` entry per person. Then `npm run dev` and open http://localhost:3000.
    - Stop `npm run dev` before running `npm run build` in the same folder: both use `.next`, and running them together breaks the dev server ("Cannot find module", Internal Server Error). To recover: `rm -rf .next && npm run dev`.
 7. **After changing anything in `code/`:** run `tools/build_workflow.py` again and re-import both workflow files into n8n.
+8. **Open questions:** the workflow has a second webhook, `/ops-answer`, for answers from the dashboard. Give it the same Header Auth credential as the main Webhook, and the Send Review Email node the same Gmail credential as the error workflow. The dashboard finds `/ops-answer` from `N8N_WEBHOOK_URL`; set `N8N_ANSWER_WEBHOOK_URL` only if yours lives elsewhere.
 
 ## Using Keel
 - **Top bar (fixed):** pick a period (30 days, 90 days, Year to date) or *Custom* dates and the AI model, then **Run report**. *History* opens any earlier run. The bar stays in place while you move around, so nothing jumps when a report loads.
-- **Sidebar views, each split into tabs:** Overview (Summary, Scorecard); Sales, Project Delivery and People Operations, each with the same five tabs: Overview (KPI cards and a one-line AI takeaway), Insights (Claude's analysis plus that department's risks and related actions), Trends (monthly charts and breakdown tables), Records (cleaned rows with search, dropdown filters, a flagged-only filter, CSV export, and a detail modal per row) and Data quality (that source's issues); Risks & actions (Risks, Actions, both filterable by dropdown); Data quality (Summary, Issue log). Run details and methodology open in a modal from the report header. The tab lives in the URL (`?view=sales&tab=records`), so every page can be linked. Badges on the sidebar and on tabs show the number of risks and data issues, and `!` marks a department whose source was down. On phones the sidebar becomes a scrolling strip and modals open as bottom sheets.
+- **Sidebar views, each split into tabs:** Overview (Summary, Key numbers); Sales, Project Delivery and People Operations, each with the same five tabs: Overview (the question the page answers, a one-line summary and the key numbers), Analysis (Claude's analysis plus that department's things to watch and suggested actions), Month by month (bar charts and breakdown tables), Records (cleaned rows with search, dropdown filters, a flagged-only filter, CSV export, and a detail modal per row) and Data checks (that source's problems and open decisions); Risks & actions; Data quality (Summary with **Needs your decision**, Every problem found). Every number has an **i** button that explains what it means, how it is worked out (with this report's own sum) and how the change was judged. Changes are written in words ("Up 1 from 11, Better"). "About this report" opens the model, cost and method. The header holds only the period buttons, Run report (admins; the model choice and custom dates live in its pop-up) and an account menu with your role, report history and sign out. Charts are plain bar charts, each with a line saying how to read it. The tab lives in the URL (`?view=sales&tab=records`), so every page can be linked. Badges on the sidebar and on tabs show the number of risks and data issues, and `!` marks a department whose source was down. On phones the sidebar becomes a scrolling strip and modals open as bottom sheets.
 - **Feedback:** every click shows a progress bar at the top straight away and dims the old content until the new view arrives, so the page never looks frozen. While a run is in progress the page refreshes itself and shows a toast when the report is ready.
 - **Honest numbers:** every figure comes from the stored metrics. Missing values show `n/a` or "No previous figure", never a made-up zero. The "Improved" list is calculated from the metrics, not written by the AI, and the grounding line lists any number Claude quoted that isn't in the data.
 - **House style:** short, plain sentences and no em or en dashes, in the UI and in the AI text. Claude is told this in the prompt (v2.2 and later), and the dashboard also cleans any dash that slips through when it loads a run.
@@ -76,11 +77,11 @@ Everyone signs in with their own account at `/login`. A session lasts 8 hours; *
 
 ## Tests
 ```bash
-node tests/test_harness.js                            # 73 checks on the real Sales + People data
-npm i @electric-sql/pglite && node tests/sql_test.mjs     # 20 checks: schema + RPCs on real Postgres
+node tests/test_harness.js                            # 100 checks on the real Sales + People data
+npm i @electric-sql/pglite && node tests/sql_test.mjs     # 32 checks: schema + RPCs on real Postgres
 node tests/make_demo.js /tmp/demo.json && (cd ops-dashboard && DEMO_RUNS_FILE=/tmp/demo.json npm run dev)   # preview the dashboard without Supabase
 (cd ops-dashboard && npx tsc --noEmit)                # type-check the dashboard
-node tests/access_test.mjs                            # 40 role and sign-in checks against a real dashboard server (demo data)
+node tests/access_test.mjs                            # 51 role, sign-in and answer checks against a real dashboard server (demo data)
 ```
 The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS_FILE` in production. Stop any running `npm run dev` before previewing on the same port.
 
@@ -100,7 +101,7 @@ The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS
 | Dashboard rebuilt and branded **Keel**: one view at a time from a sidebar (Overview, Sales, Delivery, People, Risks & actions, Data quality, Records) instead of one long page | Less on screen at once; leadership reads the Overview, teams go straight to their view |
 | Period controls, custom dates and history moved into a fixed top bar | Controls no longer move up and down when content changes |
 | Instant loading feedback: top progress bar, dimmed content, spinner on the clicked sidebar item, loading skeleton | Clicks used to look like nothing happened while the server loaded the next view |
-| Editorial executive summary, headline scoreboard with sparklines, risk monitor, Now / Next / Later action centre | Clear hierarchy: what happened, what needs attention, what to do |
+| Summary first, then a "needs your decision" callout, then what got better, what to watch and the most important next step. Plain-English labels and explanations on every number | Clear hierarchy: what happened, what needs attention, what to do |
 | Charts only when there are 3+ months of data; whole-number axes for counts; part months drawn lighter | No misleading trends from too few points |
 | No invented values: `n/a`, "No previous figure", calculated "Improved" list | Data integrity |
 | Prompt **v2.2**: plain executive writing, no em or en dashes; dashes also cleaned on load, in alerts and in period labels (`1 Jan to 30 Jun 2026`) | House style; avoids AI-sounding text |
@@ -111,11 +112,11 @@ The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS
 | Change | Why |
 |---|---|
 | **Cleaned records stored** in `clean_sales/projects/people`, per run, with `in_period` and per-record `dq_flags` | Required by the brief ("store the cleaned records"); every KPI can be traced to its rows |
-| **Marketing spend counted once per month**, prorated by day | The sheet repeats the monthly budget on every lead row. Summing rows overstated YTD spend 8.3× ($117,500 vs $14,100) |
+| **Marketing spend counted once per month**, prorated by day | The sheet repeats the monthly budget on every lead row. Summing rows overstated YTD spend 8.3× (117,500 vs 14,100) |
 | **Claude request fixed**: `tool_choice: auto` + `strict` tool, `effort: medium`, `max_tokens` 16,000 | Sonnet 5.5 returns 400 on forced tool use, so every v2 run silently fell back to Haiku |
 | **Columns detected automatically** (aliases), with missing-column errors | Real headers are `lead_id`, `deal_amount`, `employee_id`, … (not the v2 guesses) |
 | People API envelope (`{records:[…]}`, incl. empty) unwrapped; partial pages flagged | Matches the real API response |
-| Fewer false DQ flags: $0 Closed Lost, future due dates and scheduled starts no longer flagged | 17 real issues instead of 60+ noisy ones |
+| Fewer false DQ flags: 0 on a Closed Lost deal, future due dates and scheduled starts no longer flagged | 17 real issues instead of 60+ noisy ones |
 | New metrics: revenue ÷ spend, win rate and share per source, average deal, overdue active projects, team late/over-budget, net headcount change, upcoming starts, attrition by department, monthly trend | Answers the KPI guide's questions (is spend working, where are exits concentrated, …) |
 | People status checks (Exited with no exit date, Active with no start, …) | Status and dates disagree in messy data |
 | **One trigger (Webhook)**; Manual and disabled Schedule triggers removed | One path to test and explain; the dashboard follows every run (202 + polling), failures reach the Error Handler, and each run records whether it came from the dashboard or a direct API call |
@@ -132,8 +133,13 @@ The demo file contains placeholder AI text marked `[DEMO]`. Never set `DEMO_RUNS
 | | Empty source, fewer rows than normal, partial API page | `source_empty`, `low_row_count`, `partial_page` |
 | | Unknown column names | Matched by alias; a missing required column logs one error |
 | Data | Blank / `N/A` / `#REF!` / impossible dates (2026-02-30, 31/02) | Flagged; excluded only from the metrics that need them |
-| | DD/MM vs MM/DD, Sheets serial dates, ISO timestamps | Parsed; ambiguous order follows `DATE_ORDER` |
+| | DD/MM vs MM/DD, Sheets serial dates, ISO timestamps | Parsed. A date like 03/04/2026 that could be either is left out and listed under **Needs your decision** until someone answers on the dashboard (or sets `DATE_ORDER`) |
 | | `$12,000`, `(500)`, `12k`, `1.200,50` | Parsed, or flagged as ambiguous; never guessed |
+| | Currency never stated in the data | No currency is assumed: amounts show as plain numbers and the question is listed under **Needs your decision** until an admin answers on the dashboard (or sets `CURRENCY`). Two currencies in one source are flagged, never added up silently |
+| | Anything the pipeline had to decide (spend layout, status vs date, duplicates with different details) | Listed under **Needs your decision** with what was done for now and the question for a person |
+| | Nobody looks at the dashboard | After each complete run, n8n emails the open questions to the alert address, **only when the list changed** since the last email. A failed email is retried on the next run. Partial runs don't email (a missing source would hide its questions) |
+| | A person answers | Admins answer any question on the dashboard; a department lead answers their own department's. The answer goes through n8n's `/ops-answer` webhook to `save_review_answer`, which checks it fits the question. The next run uses it and shows who answered, when and their note. Old answers are kept as history. An answer about specific records covers exactly those records: if new ones appear, the question opens again |
+| | Duplicates | Every department's Data checks tab has a Duplicates panel, even when there are none. Exact copies are counted once (the Sheets row number is ignored when comparing); the same ID with different details goes to Needs your decision. Over 5% exact copies in one source is asked about as a likely broken export |
 | | Missing status / source / owner / team | Kept and grouped as "(missing …)", excluded from status metrics, flagged |
 | | Duplicate IDs | First kept, the rest logged (People: exact duplicates only, so rehires stay) |
 | | Status vs dates disagree | `status_date_mismatch` with the action taken |
