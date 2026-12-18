@@ -94,13 +94,6 @@ const CLEAN_TABLES = { sales: 'clean_sales', projects: 'clean_projects', people:
 export type CleanSource = keyof typeof CLEAN_TABLES;
 export const isCleanSource = (s: unknown): s is CleanSource => typeof s === 'string' && s in CLEAN_TABLES;
 
-export async function getCleanTable(id: string, src: CleanSource) {
-  const d = demo(); if (d) return d.runs.find(x => x.id === id)!.clean[src] as unknown as Record<string, unknown>[];
-  const { data, error } = await client().from(CLEAN_TABLES[src]).select('*').eq('run_id', id).order('id').limit(10000);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as Record<string, unknown>[];
-}
-
 /** One source's cleaned records inside the reporting period, for a department's Records tab. */
 export async function getCleanSource(id: string, src: CleanSource, limit = 2000): Promise<Record<string, unknown>[]> {
   const d = demo(); if (d) return (d.runs.find(x => x.id === id)?.clean[src] ?? []).filter(r => r.in_period) as unknown as Record<string, unknown>[];
