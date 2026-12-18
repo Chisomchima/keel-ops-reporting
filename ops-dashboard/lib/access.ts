@@ -22,6 +22,15 @@ export const canRun = (r: Role) => ACCESS[r].run;
 export const seesWholeReport = (r: Role) => ACCESS[r].views.length === ALL_VIEWS.length;
 export const deptOfSource = (s: 'sales' | 'projects' | 'people'): Dept => (s === 'projects' ? 'delivery' : s);
 
+/** Who can answer a question the report asks. Company-wide ones (like the currency) only an admin;
+ *  a department's own questions also its lead, who knows that data best. Leadership reads only. */
+export function canAnswer(r: Role, department: string): boolean {
+  if (r === 'admin') return true;
+  const own = (['sales', 'delivery', 'people'] as Dept[]).find(d => d === r);
+  return !!own && DEPT_META[own].label === department;
+}
+export const whoCanAnswer = (department: string) => department === 'All departments' ? 'an admin' : `the ${department} lead or an admin`;
+
 /** Data quality issues name records, so they follow the same rules as the records themselves. */
 export function visibleIssues(r: Role, dq: DqIssue[]): DqIssue[] {
   const depts = (['sales', 'delivery', 'people'] as Dept[]).filter(d => canView(r, d));
