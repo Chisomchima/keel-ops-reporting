@@ -1,14 +1,14 @@
 'use client';
 import { useState } from 'react';
 import type { Insights } from '@/lib/types';
-import { Prose, SEVERITY_TONE, StatusDot } from './ui';
+import { Illustration, Prose, SEVERITY_TONE, StatusDot } from './ui';
 
 type Risk = Insights['risks_and_anomalies'][number];
 type Action = Insights['recommended_actions'][number];
 
 const SEV_RANK = { high: 0, medium: 1, low: 2 } as const;
 const SEV_NAME = { high: 'High', medium: 'Medium', low: 'Low' } as const;
-const PRIORITY_NAME = { now: 'Act now', next: 'Next', later: 'Later' } as const;
+const PRIORITY_NAME = { now: 'Do now', next: 'Do next', later: 'Later' } as const;
 const distinct = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
 /** A dropdown for filtering a list. Hidden when there is only one choice, since it could not narrow anything. */
@@ -25,8 +25,8 @@ function Filter({ label, value, options, onChange }: { label: string; value: str
 }
 
 /** Risks, most severe first. High risks open by default; the evidence the AI cited sits inside. */
-export function RiskList({ risks, empty = 'No meaningful risks identified for this period.', showDept }: { risks: Risk[]; empty?: string; showDept?: boolean }) {
-  if (!risks.length) return <p className="empty-line">{empty}</p>;
+export function RiskList({ risks, empty = 'Nothing worrying stood out in this period.', showDept }: { risks: Risk[]; empty?: string; showDept?: boolean }) {
+  if (!risks.length) return <div className="empty-illo"><Illustration name="all-checked" size={150} /><p className="empty-line">{empty}</p></div>;
   const sorted = [...risks].sort((a, b) => SEV_RANK[a.severity] - SEV_RANK[b.severity]);
   return (
     <ol className="risks">
@@ -40,7 +40,7 @@ export function RiskList({ risks, empty = 'No meaningful risks identified for th
               <svg className="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
             </summary>
             <div className="risk-body">
-              <span className="rb-label">Evidence</span>
+              <span className="rb-label">Why we flagged it</span>
               <Prose text={r.evidence} />
             </div>
           </details>
@@ -79,7 +79,7 @@ export function RiskMonitor({ risks }: { risks: Risk[] }) {
   return (
     <section className="panel" aria-labelledby="h-risks">
       <div className="panel-head">
-        <h2 id="h-risks">Operational risks & anomalies</h2>
+        <h2 id="h-risks">Things to watch</h2>
         {risks.length > 0 && <span className="sev-summary">
           {(['high', 'medium', 'low'] as const).map(s => count(s) > 0 && <StatusDot key={s} tone={SEVERITY_TONE[s]}>{count(s)} {s}</StatusDot>)}
         </span>}
@@ -92,12 +92,12 @@ export function RiskMonitor({ risks }: { risks: Risk[] }) {
             <span className="ex-count tnum">{shown.length} of {risks.length}</span></div>}
         </div>
       )}
-      <RiskList risks={shown} showDept empty={risks.length ? 'No risks match these filters.' : undefined} />
+      <RiskList risks={shown} showDept empty={risks.length ? 'Nothing matches these filters.' : undefined} />
     </section>
   );
 }
 
-const LANES = [{ key: 'now', title: 'Now' }, { key: 'next', title: 'Next' }, { key: 'later', title: 'Later' }] as const;
+const LANES = [{ key: 'now', title: 'Do now' }, { key: 'next', title: 'Do next' }, { key: 'later', title: 'Later' }] as const;
 
 /** Actions tab: recommendations in Now / Next / Later lanes, filterable by owner. */
 export function ActionCentre({ actions }: { actions: Action[] }) {
@@ -106,7 +106,7 @@ export function ActionCentre({ actions }: { actions: Action[] }) {
   return (
     <section className="panel" aria-labelledby="h-actions">
       <div className="panel-head">
-        <h2 id="h-actions">Recommended actions</h2>
+        <h2 id="h-actions">Suggested actions</h2>
         {actions.length > 0 && <span className="mut">{actions.length} {actions.length === 1 ? 'action' : 'actions'}</span>}
       </div>
       {actions.length > 1 && (
