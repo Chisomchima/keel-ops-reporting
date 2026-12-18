@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState, type ReactNode } from 'react';
+import { toCsv } from '@/lib/csv';
 import { dateLong, fmt, NA } from '@/lib/format';
 import { Modal } from './Modal';
 
@@ -27,13 +28,21 @@ function show(v: unknown, kind: ColKind = 'text'): ReactNode {
     default: return String(v).replace(/_/g, ' ');
   }
 }
+function download(name: string, rows: Row[]) {
+  const url = URL.createObjectURL(new Blob([toCsv(rows)], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
 const text = (v: unknown) => (Array.isArray(v) ? v.join(' ') : v == null ? '' : String(v)).toLowerCase();
 
-export default function ExplorerTable({ rows, cols, filters = [], flagKey, idKey, noun, exportHref, empty = 'Nothing to show for this period.' }: {
+export default function ExplorerTable({ rows, cols, filters = [], flagKey, idKey, noun, exportName, empty = 'Nothing to show for this period.' }: {
   rows: Row[]; cols: ExplorerCol[]; filters?: ExplorerFilter[];
   /** A list field; when set, a "Flagged only / Clean only" dropdown is added. */
   flagKey?: string;
-  idKey: string; noun: [string, string]; exportHref?: string; empty?: string;
+  idKey: string; noun: [string, string];
+  /** File name for the CSV button. The CSV holds exactly the rows shown, after search and filters. */
+  exportName?: string; empty?: string;
 }) {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<Record<string, string>>({});
@@ -103,8 +112,9 @@ export default function ExplorerTable({ rows, cols, filters = [], flagKey, idKey
         <div className="ex-right">
           {filtered && <button type="button" className="link-btn" onClick={reset}>Clear</button>}
           <span className="ex-count tnum">{shown.length === rows.length ? `${fmt.num(rows.length)} ${rows.length === 1 ? noun[0] : noun[1]}` : `${fmt.num(shown.length)} of ${fmt.num(rows.length)}`}</span>
-          {exportHref && <a className="dl" href={exportHref} download>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13h10" /></svg>CSV</a>}
+          {exportName && <button type="button" className="dl" disabled={!shown.length} onClick={() => download(exportName, shown)}
+            title={`Download the ${fmt.num(shown.length)} ${shown.length === 1 ? noun[0] : noun[1]} shown, as a spreadsheet file`}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13h10" /></svg>CSV</button>}
         </div>
       </div>
 
