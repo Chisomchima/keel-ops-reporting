@@ -1,19 +1,26 @@
 import type { ReactNode } from 'react';
-import { ACCESS, canRun } from '@/lib/access';
+import { ACCESS, canRun, seesWholeReport } from '@/lib/access';
 import { getSession } from '@/lib/auth';
-import { dateRange, dateTime, modelName, PERIOD_NAMES } from '@/lib/format';
+import { dateRange, dateTime, PERIOD_NAMES } from '@/lib/format';
+import type { Role } from '@/lib/roles';
 import type { LatestPerPeriod, ReportRun, RunOption } from '@/lib/types';
 import { VIEWS, type ViewKey } from '@/lib/views';
+import AccountMenu from './AccountMenu';
 import { Brand } from './Brand';
 import { RunDetails } from './Diagnostics';
-import HistoryMenu from './HistoryMenu';
 import { ModalButton } from './Modal';
 import Sidebar, { type Badges } from './Sidebar';
 import Tabs, { type TabBadges } from './Tabs';
 import Toolbar from './Toolbar';
 import { RUN_LABEL, RUN_TONE, StatusDot } from './ui';
 
-/** Top bar, sidebar, report header and the view's tabs. Every view sits inside this shell. */
+function whatYouSee(role: Role) {
+  if (role === 'admin') return 'You can see every page, every record, and run new reports.';
+  if (seesWholeReport(role)) return 'You can see every page. Individual People records are hidden.';
+  return `You can see the ${ACCESS[role].views.map(v => VIEWS.find(x => x.key === v)?.label).join(', ')} page only.`;
+}
+
+/** Top bar, sidebar, report heading and the view's tabs. Every view sits inside this shell. */
 export async function Shell({ runs, latest, run, view = 'overview', tab, badges, tabBadges, tabAside, children }: {
   runs: RunOption[]; latest: LatestPerPeriod[]; run?: ReportRun; view?: ViewKey; tab?: string;
   badges?: Badges; tabBadges?: TabBadges; tabAside?: ReactNode; children: ReactNode;
@@ -22,54 +29,45 @@ export async function Shell({ runs, latest, run, view = 'overview', tab, badges,
   const ready = !!run && run.status !== 'running' && !!run.metrics;
   const session = await getSession();
   const access = session ? ACCESS[session.role] : null;
+  const currency = run?.dq_summary?.currency;
   return (
     <>
       <a className="skip" href="#content">Skip to report</a>
-      <div className="topbar">
+      <header className="topbar">
         <div className="topbar-in">
           <Brand />
-          <div className="topbar-controls">
-            <Toolbar latest={latest} currentPeriod={run?.period_key} currentId={run?.id} view={view} tab={tab} canRun={!!session && canRun(session.role)} />
-            {runs.length > 0 && <HistoryMenu runs={runs} currentId={run?.id} view={view} tab={tab} />}
-            {session && access && (
-              <form className="account" method="post" action="/api/logout">
-                <span className="account-who"><b>{session.user}</b> · {access.label}</span>
-                <button type="submit">Sign out</button>
-              </form>
-            )}
-          </div>
+          <Toolbar latest={latest} currentPeriod={run?.period_key} currentId={run?.id} view={view} tab={tab} canRun={!!session && canRun(session.role)} />
+          {session && access && <AccountMenu user={session.user} role={access.label} sees={whatYouSee(session.role)} runs={runs} currentId={run?.id} view={view} tab={tab} />}
         </div>
-      </div>
+      </header>
       <div className="app">
         <Sidebar runId={run?.id} view={view} badges={badges} disabled={!ready} allowed={access?.views ?? []} />
         <div className="app-main">
-          <header className="report-head">
-            <div className="rh-row">
-              <div className="rh-text">
-                {run && <div className="rh-period">{PERIOD_NAMES[run.period_key] ?? 'Custom'} · {dateRange(run.period_start, run.period_end)}</div>}
-                <div className="rh-title">
-                  <h1>{view === 'overview' || !ready ? 'Operations report' : viewLabel}</h1>
-                  {run && <StatusDot tone={RUN_TONE[run.status] ?? 'neutral'}>{RUN_LABEL[run.status] ?? run.status}</StatusDot>}
-                </div>
-              </div>
-              {ready && run && (
-                <ModalButton label="Run details" title="Run details" meta={`${PERIOD_NAMES[run.period_key] ?? 'Custom'} · ${dateRange(run.period_start, run.period_end)}`}
-                  icon={<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 7.2v4M8 4.8v.1" /></svg>}>
-                  <RunDetails run={run} />
-                </ModalButton>
-              )}
+          <div className="report-head">
+            <div className="rh-title">
+              <h1>{view === 'overview' || !ready ? 'Operations report' : viewLabel}</h1>
+              {run && <StatusDot tone={RUN_TONE[run.status] ?? 'neutral'}>{RUN_LABEL[run.status] ?? run.status}</StatusDot>}
             </div>
-            {run && view === 'overview' && (
-              <dl className="rh-meta">
-                <div><dt>Compared with</dt><dd>{run.previous_start ? dateRange(run.previous_start, run.previous_end) : 'No comparison'}</dd></div>
-                <div><dt>Generated</dt><dd>{dateTime(run.created_at)}</dd></div>
-                <div><dt>Analysis</dt><dd>{modelName(run.model ?? run.requested_model)}</dd></div>
-              </dl>
+            {run && (
+              <div className="rh-line">
+                <b>{PERIOD_NAMES[run.period_key] ?? 'Custom dates'}</b>, {dateRange(run.period_start, run.period_end)}
+                <span className="rh-sep" aria-hidden="true">·</span>
+                {run.previous_start ? <>compared with {dateRange(run.previous_start, run.previous_end)}</> : 'no earlier period to compare with'}
+                <span className="rh-sep" aria-hidden="true">·</span>
+                made {dateTime(run.created_at)}
+                {ready && (<>
+                  <span className="rh-sep" aria-hidden="true">·</span>
+                  <ModalButton variant="link" label="About this report" title="About this report" meta={`${PERIOD_NAMES[run.period_key] ?? 'Custom dates'} · ${dateRange(run.period_start, run.period_end)}`}>
+                    <RunDetails run={run} />
+                  </ModalButton>
+                </>)}
+              </div>
             )}
-          </header>
+            {ready && <p className="rh-currency">{currency ? `Amounts are in ${currency}.` : 'Amounts are plain numbers: the currency has not been confirmed yet.'}</p>}
+          </div>
           {ready && run && tab && <Tabs runId={run.id} view={view} tab={tab} badges={tabBadges} aside={tabAside} />}
           <main id="content" className="content">{children}</main>
-          <footer className="foot"><b>Keel</b> · operations reporting for Koya Talent. Figures are calculated from the source systems; narrative sections are AI-generated and checked against those figures.</footer>
+          <footer className="foot"><b>Keel</b> · operations reporting for Koya Talent. Numbers are worked out directly from the source systems. Written summaries come from AI and are checked against those numbers.</footer>
         </div>
       </div>
     </>
