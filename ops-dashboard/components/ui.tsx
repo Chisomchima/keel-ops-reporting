@@ -14,43 +14,33 @@ export function SectionHead({ eyebrow, title, aside, id }: { eyebrow?: string; t
   );
 }
 
-/* ---------- Change vs previous period ---------- */
-export function Delta({ value, prev, f, rate, polarity = 'none', showPrev = true }: {
-  value: number | null | undefined; prev: number | null | undefined; f: Formatter; rate?: boolean; polarity?: Polarity; showPrev?: boolean;
+/* ---------- Change vs previous period, in words ---------- */
+// Reads as a sentence: "Up 1 from 11" plus "Better" or "Worse" when the direction has a meaning.
+// Colour only repeats what the words say.
+export function ChangeLine({ value, prev, f, rate, polarity = 'none' }: {
+  value: number | null | undefined; prev: number | null | undefined; f: Formatter; rate?: boolean; polarity?: Polarity;
 }) {
-  if (prev === undefined) return <span className="delta none">No comparison period</span>;
-  if (prev === null) return <span className="delta none">No previous figure</span>;
-  if (value == null) return <span className="delta none">vs {f(prev)} previously</span>;
-  const c = change(value, prev, rate ? 'rate' : 'count', polarity);
-  const arrow = !c ? '' : c.dir === 'up' ? '↑' : c.dir === 'down' ? '↓' : c.dir === 'new' ? '↑' : '→';
-  const word = c?.tone === 'good' ? 'better' : c?.tone === 'bad' ? 'worse' : '';
+  if (prev === undefined) return <span className="chg none">No earlier period to compare with</span>;
+  if (prev === null) return <span className="chg none">No figure for the earlier period</span>;
+  if (value == null) return <span className="chg none">Was {f(prev)} before</span>;
+  const c = change(value, prev, rate ? 'rate' : 'count', polarity, f);
+  if (!c || c.dir === 'flat') return <span className="chg flat">Same as before ({f(prev)})</span>;
+  const verdict = c.tone === 'good' ? 'Better' : c.tone === 'bad' ? 'Worse' : null;
   return (
-    <span className="delta-wrap">
-      {c && <span className={`delta ${c.tone}`} aria-label={`${c.dir === 'flat' ? 'no change' : `${c.dir} ${c.text}`}${word ? `, ${word}` : ''} vs previous period`}>
-        <span aria-hidden="true">{arrow}</span> {c.text}</span>}
-      {showPrev && <span className="prev">vs {f(prev)}</span>}
+    <span className={`chg ${c.tone}`}>
+      <svg viewBox="0 0 12 12" aria-hidden="true">{c.dir === 'up' ? <path d="M6 10V2M2.5 5.5 6 2l3.5 3.5" /> : <path d="M6 2v8M2.5 6.5 6 10l3.5-3.5" />}</svg>
+      <span>{c.text} from {f(prev)}</span>
+      {verdict && <span className={`verdict ${c.tone}`}>{verdict}</span>}
     </span>
   );
 }
 
-/* ---------- Sparkline (no text inside, so it can stretch) ---------- */
-export function Sparkline({ values, label }: { values: (number | null)[]; label: string }) {
-  const pts = values.map((v, i) => ({ v, i })).filter(p => p.v != null) as { v: number; i: number }[];
-  if (pts.length < 3) return null;
-  const W = 100, H = 28, hi = Math.max(...pts.map(p => p.v)), lo = Math.min(...pts.map(p => p.v));
-  const pad = (hi - lo) * 0.15 || Math.abs(hi) * 0.1 || 1, max = hi + pad, min = lo - pad;
-  const x = (i: number) => (i / (values.length - 1)) * W;
-  const y = (v: number) => H - 2 - ((v - min) / (max - min || 1)) * (H - 4);
-  const line = pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.i).toFixed(2)},${y(p.v).toFixed(2)}`).join(' ');
-  const area = `${line} L${x(pts[pts.length - 1].i)},${H} L${x(pts[0].i)},${H} Z`;
-  const last = pts[pts.length - 1];
-  return (
-    <svg className="spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label}, monthly trend`}>
-      <path d={area} className="spark-area" />
-      <path d={line} className="spark-line" vectorEffect="non-scaling-stroke" />
-      <circle cx={x(last.i)} cy={y(last.v)} r="1" className="spark-dot" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
+/* ---------- Illustrations (unDraw, recoloured to the brand blue) ---------- */
+export type IllustrationName = 'empty' | 'no-signal' | 'success' | 'not-found' | 'search' | 'pick-time'
+  | 'dashboard' | 'action-required' | 'all-checked' | 'data-flow' | 'charts' | 'access';
+export function Illustration({ name, size = 180 }: { name: IllustrationName; size?: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="illo" src={`/illustrations/${name}.svg`} alt="" width={size} height={size} style={{ height: 'auto' }} />;
 }
 
 /* ---------- Status ---------- */
@@ -60,7 +50,9 @@ export function StatusDot({ tone, children }: { tone: Tone; children?: ReactNode
 }
 export const SEVERITY_TONE: Record<string, Tone> = { high: 'crit', medium: 'warn', low: 'neutral', error: 'crit', warning: 'warn', info: 'neutral' };
 export const RUN_TONE: Record<string, Tone> = { completed: 'good', partial: 'warn', failed: 'crit', running: 'info' };
-export const RUN_LABEL: Record<string, string> = { completed: 'Complete', partial: 'Partial', failed: 'Failed', running: 'Running' };
+export const RUN_LABEL: Record<string, string> = { completed: 'Complete', partial: 'Some data missing', failed: 'Failed', running: 'Running' };
+export const SEVERITY_LABEL: Record<string, string> = { error: 'Serious', warning: 'Check', info: 'Note', high: 'High', medium: 'Medium', low: 'Low' };
+export const SOURCE_LABEL: Record<string, string> = { ok: 'Working', degraded: 'Fewer rows than usual', empty: 'No rows', unavailable: 'Could not be read', partial: 'Only partly read' };
 export const SOURCE_TONE: Record<string, Tone> = { ok: 'good', partial: 'warn', degraded: 'warn', unavailable: 'crit', failed: 'crit', error: 'crit' };
 
 /* ---------- Data table ---------- */
