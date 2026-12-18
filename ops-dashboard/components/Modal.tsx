@@ -38,13 +38,17 @@ export function Modal({ open, onClose, title, meta, children, wide }: {
 }
 
 /** A button that opens a modal. The content can be rendered on the server and passed in as children. */
-export function ModalButton({ label, title, meta, icon, children, wide }: {
-  label: ReactNode; title: ReactNode; meta?: ReactNode; icon?: ReactNode; children: ReactNode; wide?: boolean;
+export function ModalButton({ label, title, meta, icon, children, wide, variant = 'ghost' }: {
+  label: ReactNode; title: ReactNode; meta?: ReactNode; icon?: ReactNode; children: ReactNode; wide?: boolean; variant?: 'ghost' | 'info' | 'link';
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn-ghost" onClick={() => setOpen(true)} aria-haspopup="dialog">{icon}{label}</button>
+      {variant === 'info'
+        ? <button type="button" className="info-btn" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={typeof label === 'string' ? label : 'How this is worked out'} title="How this is worked out">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.3v3.9M8 4.9v.1" /></svg>
+          </button>
+        : <button type="button" className={variant === 'link' ? 'link-btn' : 'btn-ghost'} onClick={() => setOpen(true)} aria-haspopup="dialog">{icon}{label}</button>}
       <Modal open={open} onClose={() => setOpen(false)} title={title} meta={meta} wide={wide}>{children}</Modal>
     </>
   );
