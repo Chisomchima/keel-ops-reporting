@@ -1,7 +1,7 @@
 import 'server-only';
 import fs from 'fs';
 import { createClient } from '@supabase/supabase-js';
-import type { CleanRecords, DqIssue, LatestPerPeriod, ReportRun, RunOption } from './types';
+import type { CleanRecords, DqIssue, LatestPerPeriod, LiveAnswer, ReportRun, RunOption } from './types';
 import { tidy } from './format';
 
 // House style: AI text and labels stored by older runs may contain em/en dashes. Clean every string once,
@@ -67,6 +67,27 @@ export async function getRun(id: string) {
   ]);
   if (run.error) throw new Error(run.error.message);
   return { run: tidyRun(run.data as ReportRun), dq: tidyDeep((dq.data ?? []) as DqIssue[]) };
+}
+
+/** Answers people have saved that the next report will use. Read live, so a new answer shows straight away. */
+export async function listAnswers(): Promise<LiveAnswer[]> {
+  if (process.env.DEMO_RUNS_FILE) return readDemoAnswers();
+  const { data, error } = await client().from('review_answers')
+    .select('department, topic, answer, note, fingerprint, answered_by, answered_at').is('withdrawn_at', null);
+  if (error) return [];      // table missing (schema before v2.2): no answers yet
+  return tidyDeep((data ?? []) as LiveAnswer[]);
+}
+
+// Demo mode keeps answers in a file next to the demo runs, so the answer forms can be tried without n8n.
+const demoAnswersFile = () => `${process.env.DEMO_RUNS_FILE}.answers.json`;
+export function readDemoAnswers(): LiveAnswer[] {
+  try { return JSON.parse(fs.readFileSync(demoAnswersFile(), 'utf8')) as LiveAnswer[]; } catch { return []; }
+}
+export function writeDemoAnswer(a: { department: string; topic: string; answer: string; note?: string | null; fingerprint?: string | null; answered_by: string }) {
+  const rest = readDemoAnswers().filter(x => !(x.department === a.department && x.topic === a.topic));
+  if (a.answer !== 'reopen') rest.push({ department: a.department, topic: a.topic, answer: a.answer, note: a.note ?? null,
+    fingerprint: a.fingerprint ?? null, answered_by: a.answered_by, answered_at: new Date().toISOString() });
+  fs.writeFileSync(demoAnswersFile(), JSON.stringify(rest, null, 2));
 }
 
 const CLEAN_TABLES = { sales: 'clean_sales', projects: 'clean_projects', people: 'clean_people' } as const;
