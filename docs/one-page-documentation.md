@@ -12,7 +12,7 @@ Keel is the operations report I built for Koya Talent. It pulls Sales (Google Sh
 | n8n workflows | `week2-ops-reporting-v2.n8n.json` and `week2-error-handler.n8n.json` in the repo |
 | Code | https://github.com/Chisomchima/keel-ops-reporting |
 | Testing evidence | `docs/testing-evidence.md` |
-| Video | https://www.loom.com/share/1620cb4553234c3f847690ade1d59cdd |
+| Video | https://www.loom.com/share/1879519e14d14aacb22c07a0679266e1 |
 
 A quick tour: sign in as admin, pick Last 30 days and click Run report. It takes about 20 seconds. Then switch to Year to date and watch the numbers change. Open Sales, then Records to see the cleaned rows, and Data quality to see what the report wasn't sure about. Sign in as sales to see how much less that role can see.
 

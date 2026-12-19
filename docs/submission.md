@@ -10,7 +10,19 @@
 
 https://keel-ops-reporting.vercel.app
 
-You'll need to sign in. What you see depends on your role: admin, leadership, sales, delivery or people.
+You'll need to sign in. I've sent the logins on Discord rather than putting them here, since the repo is public.
+
+Everyone gets their own login, and what you see depends on your role. I set it up this way because a report like this mixes data that shouldn't all go to everyone. A sales lead doesn't need to see who left the company, and running a report costs money, so not everyone should be able to start one.
+
+| Role | What they see | Can run a report? |
+|---|---|---|
+| admin | Everything, including every department's records. Can answer any "Needs your decision" question | Yes |
+| leadership | The whole report, but not individual People records (who left and when) | No |
+| sales | Only the Sales page and its records, and can answer Sales questions | No |
+| delivery | Only the Project Delivery page and its records, and can answer Delivery questions | No |
+| people | Only the People Ops page and its records, and can answer People questions | No |
+
+The roles aren't just a hidden menu. The server checks your role on every page and every download, so typing another page's address or calling the API directly doesn't get you anything you're not allowed to see. Passwords are stored as hashes, five wrong tries lock that username for 15 minutes, and you're signed out after 8 hours.
 
 ## 3. Testing evidence
 
@@ -27,7 +39,7 @@ Every period counts back from 30 June 2026. Besides testing live, I wrote tests 
 
 ## 4. Video walkthrough
 
-https://www.loom.com/share/1620cb4553234c3f847690ade1d59cdd
+https://www.loom.com/share/1879519e14d14aacb22c07a0679266e1
 
 ## 5. Reflection sheet
 
@@ -87,4 +99,4 @@ A vague or wrong recommendation costs a business much more than three cents, so 
 
 ## 6. One-page documentation
 
-https://github.com/Chisomchima/keel-ops-reporting/blob/main/docs/one-page-documentation.md
+https://github.com/Chisomchima/keel-ops-reporting/blob/main/docs/keel-one-page-documentation.pdf

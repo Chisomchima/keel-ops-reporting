@@ -3,7 +3,7 @@
 This is my Week 2 project for the Koya AI Automation program. Keel pulls the Sales sheet (Google Sheets), the Project Delivery base (Airtable) and the People Ops API into one report. n8n cleans the data and works out the numbers, Claude writes a short analysis of those numbers, Supabase stores everything, and a Next.js dashboard shows it.
 
 - Live dashboard: https://keel-ops-reporting.vercel.app
-- Video walkthrough: https://www.loom.com/share/1620cb4553234c3f847690ade1d59cdd
+- Video walkthrough: https://www.loom.com/share/1879519e14d14aacb22c07a0679266e1
 
 All periods are measured back from 30 June 2026, because that's where the source data ends.
 
